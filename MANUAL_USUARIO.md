@@ -1,6 +1,6 @@
 # Sauron — manual de usuario
 
-Manual de la versión 1.40.
+Manual de la versión 1.41.
 
 Sauron recoge las evidencias de un examen práctico desde el PC del profesor, sin que el alumnado suba ZIP:
 - las máquinas virtuales se dan de alta una vez;
@@ -232,6 +232,10 @@ administrador en Windows (OpenSSH se queda instalado, sin la clave del profesor)
   - `cambios.csv`: hora de la recogida, ruta, nuevo, modificado, borrado o encoge, tamaño, hora del fichero y
     sha256.
   - `recogidas.csv`: una línea por recogida.
+  - `.nombres.json`: con qué nombre se guarda cada fichero. Si dos de la misma carpeta solo se distinguen por las
+    mayúsculas o por la forma de codificar las tildes (`Zona.local` y `zona.local`), el segundo se guarda como
+    `zona~2.local`, porque Windows y Dropbox no admiten los dos. Los espacios y puntos finales se guardan como `_`.
+    Queda un aviso en los eventos, y `cambios.csv` conserva siempre la ruta original.
   - `omitidos.txt`: ficheros no recogidos por tamaño (más de 20 MB).
 - `ENTREGAS/<APELLIDO_NOMBRE>/` y `ENTREGAS/entregas.csv`: hora, IP, MAC, puesto, nombre original y final, y
   sha256.

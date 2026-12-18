@@ -1,5 +1,17 @@
 # Cambios de Sauron
 
+## 1.41 (18/12/2026)
+
+- **Nombres que chocan**: si dos ficheros o carpetas de una VM solo se distinguen por las mayúsculas o por la forma de
+  codificar las tildes, el segundo se guarda con un sufijo (`zona~2.local`). Antes daban conflictos en Dropbox y, con
+  Sauron en Windows, uno podía sobrescribir al otro.
+  - En Linux, los espacios y puntos finales, que Dropbox no admite, se guardan como `_`.
+  - Queda un aviso en los eventos; `cambios.csv` conserva la ruta original y `.nombres.json`, el nombre asignado.
+  - Los exámenes empezados con una versión anterior se adaptan en la siguiente recogida.
+  - Prueba nueva: `pruebas/prueba_nombres.py`.
+- **Red aislada**: error claro si un dominio permitido no es válido; la lista solo se guarda si se aplica.
+- `pruebas/aula_simulada.sh`: prueba la red aislada en un solo PC, sin switch.
+
 ## 1.40 (18/12/2026)
 
 - **Red aislada del aula** (Sauron en Linux): con el cable de subida del switch desconectado, el PC del profesor

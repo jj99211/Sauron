@@ -270,6 +270,64 @@ def ruta_local(ruta):
     return Path(*[parte_local(p) for p in ruta.split("/") if p])
 
 
+def iguala(nombre):
+    """Dos nombres con el mismo resultado chocan en Windows o en Dropbox (mayúsculas, forma de las tildes)."""
+    return unicodedata.normalize("NFC", unicodedata.normalize("NFC", nombre).casefold())
+
+
+class NombresLocales:
+    """Nombre con el que se guarda en este PC cada fichero de una VM, sin choques entre ellos.
+
+    Linux distingue «Zona.local» de «zona.local»; Windows y Dropbox, no. El primero que llega conserva su nombre y
+    el siguiente lleva un sufijo («zona~2.local»). También se cambian los espacios y puntos finales, que Dropbox no
+    admite. El reparto se guarda en .nombres.json y no se olvida aunque el fichero se borre de la VM, porque
+    versiones/ y borrados/ conservan sus copias. Solo se anotan las carpetas y ficheros: {carpeta: {nombre: local}}.
+    """
+
+    def __init__(self, ruta):
+        self.ruta = Path(ruta)
+        self.nuevo = not self.ruta.exists()
+        self.mapa = lee_json(self.ruta, {})
+        self.usados = {c: {iguala(x) for x in n.values()} for c, n in self.mapa.items()}
+        self.cambiado = False
+        self.avisos = []  # (ruta en la VM, nombre local) de los choques nuevos
+
+    def _parte(self, carpeta, parte):
+        nombres = self.mapa.setdefault(carpeta, {})
+        if parte in nombres:
+            return nombres[parte]
+        usados = self.usados.setdefault(carpeta, set())
+        base = parte_local(parte)
+        limpio = base.rstrip(" .")
+        base = limpio + "_" * (len(base) - len(limpio))
+        local, n = base, 1
+        raiz, extension = os.path.splitext(base)
+        while iguala(local) in usados:
+            n += 1
+            local = f"{raiz}~{n}{extension}"
+        nombres[parte] = local
+        usados.add(iguala(local))
+        self.cambiado = True
+        if n > 1 or base != parte_local(parte):
+            self.avisos.append((f"{carpeta}/{parte}" if carpeta else parte, local))
+        return local
+
+    def local(self, ruta):
+        """Ruta relativa de la VM como ruta relativa de este PC (siempre la misma)."""
+        carpeta, partes = "", []
+        for parte in ruta.split("/"):
+            if parte in ("", "."):
+                continue
+            partes.append(self._parte(carpeta, parte))
+            carpeta = f"{carpeta}/{parte}" if carpeta else parte
+        return Path(*partes)
+
+    def guarda(self):
+        if self.cambiado or self.nuevo:
+            escribe_json(self.ruta, self.mapa)
+            self.cambiado = self.nuevo = False
+
+
 def protege_clave(ruta):
     """La clave privada solo la puede leer el profesor (si no, ssh se niega a usarla)."""
     if not EN_WINDOWS:

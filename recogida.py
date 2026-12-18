@@ -10,6 +10,7 @@ Cada recogida trae los ficheros del perfil y la salida de sus órdenes. En la ca
   versiones/   cada versión distinta de cada fichero: ruta@AAAAMMDD-HHMMSS
   borrados/    ficheros que han desaparecido de la VM: ruta@AAAAMMDD-HHMMSS
   cambios.csv  hora de la recogida, ruta, nuevo/modificado/borrado, tamaño, hora del fichero, sha256
+  .nombres.json  nombre local de cada fichero: si dos solo se distinguen por las mayúsculas, el segundo lleva «~2»
   recogidas.csv  una línea por recogida (resultado, ficheros, cambios, duración, error)
 """
 import base64
@@ -29,8 +30,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
-from motor import (BASE, CERROJO, EN_WINDOWS, SIN_VENTANA, ErrorSauron, ahora, escribe_json, lee_json,
-                   nombre_seguro, ruta_local)
+from motor import (BASE, CERROJO, EN_WINDOWS, SIN_VENTANA, ErrorSauron, NombresLocales, ahora, escribe_json, iguala,
+                   lee_json, nombre_seguro, ruta_local)
 
 # Siempre se recogen (además de lo que diga el perfil)
 COMUNES = ["/var/log/sauron/terminales", "/home/*/.bash_history", "/root/.bash_history"]
@@ -409,11 +410,52 @@ class Recolector:
             return "sin-conexion", f"Sin conexión SSH ({error.splitlines()[-1] if error else codigo})"
         return "error", error.splitlines()[-1] if error else f"Código de salida {codigo}"
 
+    @staticmethod
+    def _pasa_a_nombres(actual, indice, nombres):
+        """Examen empezado con una versión sin .nombres.json: reparte los nombres de lo que ya hay en actual/.
+
+        Devuelve las rutas que hay que volver a escribir: en Windows, las que compartían un mismo fichero.
+        """
+        rehacer = set()
+        claves = [c for c in indice if not c.startswith("_sauron/")]
+        for clave in claves:
+            viejo, nuevo = ruta_local(clave), nombres.local(clave)
+            if viejo == nuevo:
+                continue
+            if EN_WINDOWS:
+                rehacer.update(c for c in claves if iguala(str(ruta_local(c))) == iguala(str(viejo)))
+            elif (actual / viejo).is_file():
+                (actual / nuevo).parent.mkdir(parents=True, exist_ok=True)
+                (actual / viejo).replace(actual / nuevo)
+                for carpeta in (actual / viejo).parents:
+                    if carpeta == actual or any(carpeta.iterdir()):
+                        break
+                    carpeta.rmdir()
+        return rehacer
+
     def _procesa(self, tmp, carpeta, ex, m):
+        nombres = NombresLocales(carpeta / ".nombres.json")
+        try:
+            return self._guarda_paquete(tmp, carpeta, ex, m, nombres)
+        finally:  # también si el paquete llega cortado: lo ya escrito conserva su nombre
+            nombres.guarda()
+            for ruta, local in nombres.avisos:
+                ex.evento("aviso", f"/{ruta} se guarda como «{local}»: su nombre choca con otro o no vale en Dropbox", m)
+
+    def _guarda_paquete(self, tmp, carpeta, ex, m, nombres):
         hora = datetime.now().strftime("%Y%m%d-%H%M%S")
         actual = carpeta / "actual"
         indice_ruta = carpeta / ".indice.json"
         indice = lee_json(indice_ruta, {})
+        rehacer = self._pasa_a_nombres(actual, indice, nombres) if nombres.nuevo else set()
+
+        def con_hora(clave, sufijo):
+            """Nombre en versiones/ y borrados/: el local del fichero más la hora."""
+            if clave.startswith("_sauron/"):
+                return ruta_local(clave.replace("_sauron/", "_", 1) + sufijo)
+            local = nombres.local(clave)
+            return local.with_name(local.name + sufijo)
+
         vistos, filas, n = set(), [], 0
         with _abre_paquete(tmp) as paquete:
             for miembro, abrir in paquete:
@@ -424,7 +466,7 @@ class Recolector:
                     destino = carpeta / ruta_local(ruta.replace("_sauron/", "", 1))
                     clave = ruta
                 else:
-                    destino = actual / ruta_local(ruta)
+                    destino = actual / nombres.local(ruta)
                     clave = ruta
                 origen = abrir()
                 if origen is None:
@@ -441,7 +483,10 @@ class Recolector:
                 huella = h.hexdigest()
                 previo = indice.get(clave)
                 if previo and previo["sha256"] == huella:
-                    nuevo_tmp.unlink()
+                    if clave in rehacer:
+                        nuevo_tmp.replace(destino)
+                    else:
+                        nuevo_tmp.unlink()
                     continue
                 if clave == "_sauron/info.txt" or clave == "_sauron/omitidos.txt":
                     nuevo_tmp.replace(destino)
@@ -451,14 +496,14 @@ class Recolector:
                 versionar = not SIN_VERSIONES.match(clave)
                 if previo and not versionar and miembro.size < previo["bytes"] and destino.exists():
                     # Un historial o una grabación que encoge: se guarda la versión anterior
-                    copia = carpeta / "versiones" / ruta_local(f"{clave}@{hora}_antes_de_encoger")
+                    copia = carpeta / "versiones" / con_hora(clave, f"@{hora}_antes_de_encoger")
                     copia.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(destino, copia)
                     tipo = "encoge"
                     ex.evento("aviso", f"Un fichero que solo debería crecer ha encogido: /{clave}", m)
                 nuevo_tmp.replace(destino)
                 if versionar:
-                    copia = carpeta / "versiones" / ruta_local(f"{clave.replace('_sauron/', '_', 1)}@{hora}")
+                    copia = carpeta / "versiones" / con_hora(clave, f"@{hora}")
                     copia.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(destino, copia)
                 fecha = datetime.fromtimestamp(miembro.mtime).strftime("%Y-%m-%d %H:%M:%S")
@@ -468,9 +513,9 @@ class Recolector:
         for clave in list(indice):
             if clave in vistos or clave.startswith("_sauron/"):
                 continue
-            origen = actual / ruta_local(clave)
+            origen = actual / nombres.local(clave)
             if origen.exists():
-                destino = carpeta / "borrados" / ruta_local(f"{clave}@{hora}")
+                destino = carpeta / "borrados" / con_hora(clave, f"@{hora}")
                 destino.parent.mkdir(parents=True, exist_ok=True)
                 shutil.move(str(origen), str(destino))
             filas.append([ahora(), clave, "borrado", "", "", indice[clave]["sha256"]])
