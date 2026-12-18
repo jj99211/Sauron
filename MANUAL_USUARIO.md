@@ -163,6 +163,12 @@ Sauron comprueba cada 30 s si hay otro servidor DHCP en la red del aula:
 Al terminar, pulsa **Parar el DHCP** y vuelve a conectar el cable de subida. Al cerrar Sauron, la red aislada se
 para sola.
 
+**Probarla sin aula** (en casa, sin switch ni cable): `sudo ./pruebas/aula_simulada.sh crear` crea un puente
+virtual `aula0` que hace de tarjeta de cable conectada al switch del aula. Pon las VM de prueba en
+**Adaptador puente** sobre `aula0` (si no aparece, cierra y vuelve a abrir VirtualBox) y, en Sauron, elige
+`aula0` y arranca el DHCP. Para quitarlo: **Parar el DHCP** y `sudo ./pruebas/aula_simulada.sh quitar`. No toca
+ninguna tarjeta real y desaparece al reiniciar.
+
 ## 3. Durante el examen
 
 - **Recogida periódica**: se activa sola al crear el examen. Elige el intervalo (por defecto, 10 minutos; la
