@@ -1,0 +1,2 @@
+# Los .bat se guardan con CRLF (cmd falla con LF); no tocar sus finales de linea
+*.bat -text

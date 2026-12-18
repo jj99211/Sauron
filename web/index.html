@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sauron @@VERSION@@</title><link rel="icon" href="favicon.svg"><link rel="stylesheet" href="estilo.css">
+<script src="app.js" defer></script></head>
+<body>
+<header class="barra"><a class="marca" href="#examen"><img src="favicon.svg" alt="" width="30" height="30" style="background:none;height:30px"> Sauron <span class="version" id="version" title="Versión de Sauron">v@@VERSION@@</span></a>
+<nav aria-label="Principal"><a href="#examen" data-vista="examen">Examen</a><a href="#examenes" data-vista="examenes">Exámenes</a><a href="#perfiles" data-vista="perfiles">Perfiles de recogida</a>
+<div class="menu" id="menu-ayuda"><button type="button" class="menu-boton" aria-haspopup="true" aria-expanded="false" aria-controls="submenu-ayuda">Ayuda <span aria-hidden="true">▾</span></button>
+<div class="submenu oculto" id="submenu-ayuda" role="menu"><a href="#ayuda" data-vista="ayuda" role="menuitem">Ayuda y configuración</a><button type="button" role="menuitem" id="m-acerca">Acerca de</button><button type="button" role="menuitem" id="m-actualizar">Actualizar <span class="etiq med oculto" id="m-nueva">nueva</span></button></div></div></nav>
+<button class="sec" id="apagar" type="button">Apagar Sauron</button></header>
+<div id="espera" class="espera oculto" role="status"></div>
+<main>
+<div id="aviso-version" class="msg aviso oculto" role="status"></div>
+<div id="mensajes"></div>
+
+<section id="v-examen" class="vista">
+  <div id="sin-examen" class="panel oculto">
+    <h1>Nuevo examen</h1>
+    <form id="f-crear" class="rejilla">
+      <div><label for="c-nombre">Nombre del examen</label><input id="c-nombre" required placeholder="SRI 2EV - DNS y DHCP"></div>
+      <div><label for="c-perfil">Perfil de recogida</label><select id="c-perfil"></select></div>
+      <div><label for="c-importar">Copiar las altas de otro examen (opcional)</label><select id="c-importar"></select></div>
+      <div style="align-self:end"><button>Crear y abrir el examen</button></div>
+    </form>
+    <p class="suave">Al crear el examen se abre el registro de máquinas. La recogida periódica y el buzón se activan después, desde el panel del examen.</p>
+  </div>
+
+  <div id="con-examen" class="oculto">
+    <h1 id="e-titulo"></h1>
+    <div class="panel">
+      <div class="interruptores">
+        <div class="interruptor" id="i-registro"><b>Registro de máquinas</b><span class="suave" id="i-registro-t"></span><div class="fila"><button class="mini" data-opcion="registro_abierto"></button></div></div>
+        <div class="interruptor" id="i-recogida"><b>Recogida periódica</b><span class="suave" id="i-recogida-t"></span>
+          <div class="fila"><button class="mini" data-opcion="recogida_activa"></button>
+          <select id="intervalo" title="Intervalo"><option value="60">cada 1 min</option><option value="120">cada 2 min</option><option value="300">cada 5 min</option><option value="600">cada 10 min</option></select>
+          <button class="mini sec" id="recoger-todas" type="button">Recoger ahora</button></div></div>
+        <div class="interruptor" id="i-buzon"><b>Buzón de entregas (Samba)</b><span class="suave" id="i-buzon-t"></span><div class="fila"><button class="mini" data-opcion="buzon_abierto"></button></div></div>
+        <div class="interruptor"><b>Examen</b><span class="suave" id="e-perfil"></span>
+          <div class="fila"><button class="mini peligro" id="terminar" type="button">Terminar el examen</button><button class="mini sec oculto" id="reanudar" type="button">Reanudar</button>
+          <a class="boton mini sec" href="api/descargar">Descargar ZIP</a><button class="mini sec" type="button" data-carpeta="">Abrir carpeta</button></div></div>
+      </div>
+      <div id="aviso-registro"></div>
+    </div>
+
+    <div class="panel" id="p-alta">
+      <h2>Alta del alumnado</h2>
+      <p>Que el alumnado abra en el navegador <b id="url-registro"></b> o ejecute en cada VM Linux (en adaptador puente):</p>
+      <div class="codigo" id="orden-alta"></div>
+      <p class="suave">Si la VM tiene <code>curl</code>, también vale <code>curl -s …/alta | sudo bash</code>. Ubuntu Desktop no lo trae de serie.</p>
+      <p class="suave">IP de este PC que se anuncia: <select id="ip-anuncio" style="width:auto"></select> · El alta pide puesto, primer apellido, nombre y si es servidor o cliente. Para el buzón, el ordenador del puesto se registra desde esa página.</p>
+    </div>
+
+    <div class="cifras" id="cifras"></div>
+
+    <div class="panel"><h2>Puestos y máquinas</h2>
+      <div class="tabla"><table id="t-maquinas"><thead><tr><th>Máquina</th><th>IP / MAC</th><th>En línea</th><th>Recogida</th><th>Reinicios</th><th>Entregas</th><th></th></tr></thead><tbody></tbody></table></div>
+      <p class="suave">Pulsa en el nombre del alumno para corregirlo. Las evidencias se guardan en <span class="mono" id="e-carpeta"></span>.</p>
+    </div>
+
+    <div class="dos">
+      <div class="panel"><h2>Eventos</h2><div class="tabla" style="max-height:26rem;overflow:auto"><table id="t-eventos"><thead><tr><th>Hora</th><th>Puesto</th><th>Qué</th></tr></thead><tbody></tbody></table></div></div>
+      <div class="panel"><h2>Entregas <button class="mini sec" type="button" data-carpeta="ENTREGAS">Abrir carpeta</button></h2><div class="tabla" style="max-height:26rem;overflow:auto"><table id="t-entregas"><thead><tr><th>Hora</th><th>Alumno</th><th>Fichero</th><th class="num">Bytes</th></tr></thead><tbody></tbody></table></div></div>
+    </div>
+  </div>
+</section>
+
+<section id="v-examenes" class="vista oculto">
+  <h1>Exámenes</h1>
+  <div class="panel"><div class="tabla"><table id="t-examenes"><thead><tr><th>Examen</th><th>Creado</th><th>Terminado</th><th></th></tr></thead><tbody></tbody></table></div>
+  <div class="acciones"><button class="sec" id="cerrar-examen" type="button">Cerrar el examen actual (para crear otro)</button></div></div>
+</section>
+
+<section id="v-perfiles" class="vista oculto">
+  <h1>Perfiles de recogida</h1>
+  <div class="panel">
+    <div class="acciones" style="margin-top:0"><select id="p-lista" style="width:auto"></select><input id="p-nombre" placeholder="nombre del perfil" style="width:16rem"><button id="p-guardar" type="button">Guardar</button><button class="sec" id="p-borrar" type="button">Borrar</button><span class="suave" id="p-uso"></span></div>
+    <textarea id="p-texto" class="perfil" spellcheck="false"></textarea>
+    <details><summary>Cómo se escribe un perfil</summary>
+    <ul class="suave">
+      <li><code>[ficheros]</code>: ficheros o carpetas (se admiten comodines) que se recogen siempre. <code>[ficheros srv]</code> y <code>[ficheros cli]</code>, solo en el servidor o en el cliente.</li>
+      <li><code>[cambiados]</code>: carpetas en las que se recoge todo lo creado o modificado desde que se creó el examen. Si no se pone, /etc, /home, /root, /srv, /var/www y /opt.</li>
+      <li><code>[excluir]</code>: expresiones regulares de rutas que no se recogen (las contraseñas y claves ya se excluyen).</li>
+      <li><code>[ordenes]</code> (y <code>[ordenes srv]</code>, <code>[ordenes cli]</code>): <code>nombre = orden</code>. Se ejecutan como root, con 30 s como máximo; la salida se guarda con su hora. <code>$SAURON_DESDE</code> es la hora de inicio del examen (para <code>journalctl --since</code>).</li>
+      <li>Siempre se recogen las grabaciones de las terminales y los historiales de bash.</li>
+    </ul></details>
+  </div>
+</section>
+
+<section id="v-ayuda" class="vista oculto">
+  <h1>Ayuda y configuración</h1>
+  <div class="panel"><h2>Antes del primer examen en este PC</h2>
+    <ol>
+      <li class="solo-linux">Ejecuta una vez, en la carpeta de Sauron: <code>sudo ./preparar_pc.sh</code>. Configura el recurso Samba <code>ENTREGAS</code> y abre en el cortafuegos los puertos de registro y de Samba solo para redes privadas.</li>
+      <li class="solo-windows">Una vez: clic derecho en <code>Preparar_PC_Windows.bat</code> (carpeta de Sauron) &gt; «Ejecutar como administrador». Abre en el cortafuegos el puerto de registro para la red local y comprueba el cliente OpenSSH. Si Windows pregunta si Python puede usar la red, pulsa «Permitir». El buzón Samba todavía no está disponible en Windows.</li>
+      <li>Conecta el PC con cable a la red del aula.</li>
+      <li>En el enunciado, pide al alumnado que ponga las VM en adaptador puente y haga el alta al empezar.</li>
+    </ol>
+    <p>Estado del buzón: <span id="a-buzon"></span></p>
+  </div>
+  <div class="panel"><h2>Clave pública del profesor</h2><p class="suave">El alta la instala en el usuario <code>user</code> de cada VM. La privada está en DATOS/claves y no sale de este PC.</p><div class="codigo" id="a-clave"></div></div>
+  <div class="panel"><h2>Datos</h2><p>Carpeta de datos: <span class="mono" id="a-datos"></span>. La configuración (puertos, intervalo, tamaño máximo) está en <code>configuracion.ini</code> y se lee al arrancar.</p>
+  <p>Manual completo: <code>MANUAL_USUARIO.md</code> en la carpeta de Sauron. Versiones nuevas: menú Ayuda &gt; Actualizar.</p></div>
+</section>
+</main>
+
+<dialog id="dlg"><form method="dialog" id="dlg-form"><h2 id="dlg-titulo"></h2><div id="dlg-cuerpo"></div>
+<div class="acciones"><button value="ok" id="dlg-ok">Aceptar</button><button value="cancel" class="sec" formnovalidate id="dlg-cerrar">Cerrar</button></div></form></dialog>
+<div id="actualizando" class="actualizando oculto" role="alertdialog" aria-live="assertive"><div class="panel" id="actualizando-caja"></div></div>
+
+<footer>Sauron <span id="pie-version"></span> · © José Antonio Jiménez Castillo (Departamento de Informática del IES Rosa Chacel, Madrid) · Licencia CC BY-NC-SA 4.0</footer>
+</body></html>

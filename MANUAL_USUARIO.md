@@ -1,0 +1,226 @@
+# Sauron — manual de usuario
+
+Manual de la versión 1.10.
+
+Sauron recoge las evidencias de un examen práctico desde el PC del profesor, sin que el alumnado suba ZIP:
+- las máquinas virtuales se dan de alta una vez;
+- el profesor las recoge por SSH cada pocos minutos;
+- queda guardada la hora de cada cambio.
+
+Además ofrece un buzón Samba para entregar ficheros (solo con Sauron en Linux).
+
+Esta versión funciona en el modo **red del instituto**: las VM, en adaptador puente, reciben IP del router
+del centro. Se vigilan VM Linux (Debian/Ubuntu); el ordenador del puesto puede ser Windows o Linux. Sauron
+funciona en el PC del profesor con **Linux o Windows**.
+
+## 1. Instalar y preparar el PC (una sola vez)
+
+### Descargar
+
+Descarga `Sauron_vX.YY.zip` de la última versión en <https://github.com/jj99211/Sauron/releases/latest> (el mismo
+ZIP vale para Linux y Windows) y descomprímelo en cualquier carpeta, por ejemplo en Descargas.
+
+Hace falta:
+- **Python 3.9 o posterior.** En Linux ya viene instalado. En Windows, instálalo desde <https://www.python.org>
+  marcando «Add Python to PATH».
+- **Cliente OpenSSH** (`ssh` y `ssh-keygen`). En Linux, el paquete `openssh-client`. Windows 10 y 11 lo traen; si
+  falta, lo instala `Preparar_PC_Windows.bat`.
+
+### Instalar
+
+- **Windows:** doble clic en `Instalar_Sauron.bat`.
+- **Linux:** `./Instalar_Sauron.sh` (o doble clic, si el escritorio lo permite).
+
+El instalador pregunta dónde instalar. Propone la carpeta personal en Windows (`C:\Users\<usuario>\Sauron`, fuera de
+OneDrive, para que las evidencias del alumnado no suban a la nube) y `Documentos/Sauron` en Linux. Si ya hay un
+Sauron instalado, propone actualizarlo sin tocar sus datos. Copia el programa, crea el icono en el escritorio (y en
+el menú) y arranca. Después, la carpeta descomprimida ya no hace falta.
+
+### Preparar el PC
+
+**Linux** (buzón Samba y cortafuegos). En la carpeta de Sauron:
+
+```
+sudo ./preparar_pc.sh
+```
+
+- Te pide la contraseña del usuario Samba `entregas`. Se guarda en `DATOS/buzon.ini`. El panel la muestra
+  (recuadro del buzón y Ayuda) por si se te olvida, y el alumnado la ve en la página de alta mientras el buzón
+  esté abierto. Para cambiarla, vuelve a ejecutar el script.
+- Configura el recurso `ENTREGAS`.
+- Abre en el cortafuegos (ufw) los puertos 445 (Samba) y 8782 (registro), solo para redes privadas.
+- Para deshacerlo: `sudo ./preparar_pc.sh --quitar`.
+
+**Windows.** Clic derecho en `Preparar_PC_Windows.bat` (carpeta de Sauron) > **Ejecutar como administrador**:
+
+- abre en el Firewall de Windows el puerto 8782 (registro) solo para la red local;
+- activa las rutas largas de Windows (las evidencias tienen rutas profundas);
+- comprueba el cliente OpenSSH y, si falta, lo instala.
+
+La primera vez que arranques Sauron, si Windows pregunta si Python puede usar la red, pulsa **Permitir**: si se
+cancela, Windows bloquea a Python aunque el puerto esté abierto. Para deshacerlo: `Preparar_PC_Windows.bat --quitar`
+(también como administrador).
+
+Con Sauron en Windows, **el buzón de entregas todavía no está disponible**: el panel lo indica y no deja abrirlo.
+La recogida por SSH funciona igual que en Linux. Los ficheros de las VM con caracteres que Windows no admite
+(`: * ? " < > |` o `\`) se guardan con `_` en su lugar; en `cambios.csv` queda la ruta original.
+
+### Arrancar
+
+Icono «Sauron», `Sauron.bat` (Windows) o `./Sauron.sh` (Linux). Si falta el icono: `./Sauron.sh --icono` en Linux,
+o vuelve a ejecutar el instalador.
+
+## 2. Antes del examen
+
+1. Arranca Sauron (icono o `./Sauron.sh`).
+   - Se abre el panel en el navegador. Solo se puede abrir en este PC.
+   - No cierres la ventana de terminal mientras dure el examen.
+2. **Nuevo examen**: pon el nombre y elige el perfil de recogida de ese examen (véase el apartado 6). Si el grupo ya se
+   dio de alta en otro examen, puedes copiar sus altas.
+3. El panel muestra la orden de alta con la IP de tu PC. Si tiene varias IP, elige la de la red del aula.
+4. El enunciado debe pedir al alumnado, al empezar:
+   - poner la tarjeta de red de las VM en **adaptador puente**;
+   - ejecutar en **cada VM** la orden de alta: `wget -qO- http://IP-DEL-PROFESOR:8782/alta | sudo bash`
+     (Ubuntu Desktop no trae `curl`; si lo tiene, vale `curl -s http://IP-DEL-PROFESOR:8782/alta | sudo bash`);
+   - **cerrar la terminal y abrir otra**: desde ese momento las terminales quedan grabadas;
+   - no dejar sus propios servicios DHCP en la interfaz puente, para no chocar con el router del centro.
+
+   El alta pide el puesto, el primer apellido, el nombre y si la VM es el servidor (`srv`) o el cliente (`cli`).
+   Si la VM ya tiene un usuario `user`, se reutiliza: se le añaden la clave del profesor y sudo sin contraseña.
+5. Para entregar ficheros desde el ordenador del puesto, el alumno lo registra en `http://IP-DEL-PROFESOR:8782`.
+
+En **Puestos y máquinas** se ven las altas agrupadas por puesto. Pulsa el nombre de un alumno para corregirlo:
+sus evidencias se mueven a la carpeta nueva. Si el alumno de un puesto no coincide con el de una máquina,
+aparece la etiqueta «dice …».
+
+## 3. Durante el examen
+
+- **Recogida periódica**: actívala y elige el intervalo (por defecto, 10 minutos; la recogida final al terminar
+  se trae todo lo que falte). «Recoger ahora» lanza una
+  recogida en todas las VM; «Recoger», en una sola.
+- **Registro**: ciérralo cuando todos se hayan dado de alta. Los avisos de las VM siguen llegando.
+- **Buzón**: ábrelo cuando se pueda entregar. El alumnado entra en `\\IP-DEL-PROFESOR\ENTREGAS` (en Linux:
+  `smb://IP/ENTREGAS`) con el usuario `entregas`.
+  - Cada equipo solo ve su propia carpeta.
+  - Los ficheros desaparecen a los pocos segundos, porque pasan a `ENTREGAS/<APELLIDO_NOMBRE>/` con el nombre
+    sin tildes ni espacios.
+  - Si se entrega otra versión con el mismo nombre, se guardan las dos (`_2`, `_3`…).
+- Columnas de la tabla:
+  - **En línea**: la VM avisa cada minuto. Si deja de avisar más de 2,5 minutos, está apagada o sin red.
+  - **Reinicios**: cuenta los arranques de la VM.
+  - **Recogida**: OK o el motivo del fallo.
+    - *sin conexión*: la VM está apagada o ha cambiado de red.
+    - *clave cambiada*: responde otra máquina en esa IP; compruébalo antes de pulsar «Aceptar clave nueva».
+    - *sin acceso* o *sin sudo*: hay que repetir el alta.
+- **Eventos** anota altas, cambios de IP, reinicios, fallos, entregas y avisos. Por ejemplo, avisa si un
+  historial que solo debería crecer encoge: alguien lo ha recortado. La versión anterior queda guardada.
+
+## 4. Al terminar
+
+**Terminar el examen**:
+- cierra el registro y el buzón;
+- para la recogida periódica;
+- hace una recogida final de todas las VM y dice cuáles han fallado.
+
+«Reanudar» lo vuelve a abrir. «Descargar ZIP» descarga todo el examen, sin los tokens ni las claves.
+
+En **Exámenes**, «Borrar» elimina del todo un examen que no esté abierto: evidencias, entregas y registros, sin
+dejar copia. Hay que escribir su nombre para confirmarlo. Guarda los exámenes reales (o su ZIP) hasta que pase el
+plazo de reclamaciones.
+
+Cada VM conserva la configuración del alta. Para quitarla: `sudo sauron-baja` en la VM. Las grabaciones
+siguen en `/var/log/sauron`.
+
+## 5. Dónde queda cada cosa
+
+`DATOS/EXAMENES/<fecha>_<nombre>/`:
+
+- `ALUMNOS/<APELLIDO_NOMBRE>/<papel>_<máquina>/` (apellido y nombre se guardan en mayúsculas, sin tildes, con Ñ -> N y
+  espacios y signos -> `_`: «Muñoz-Pérez José Ángel» queda `MUNOZ_PEREZ_JOSE_ANGEL`)
+  - `actual/`: los ficheros tal como están ahora en la VM, con la misma ruta.
+    - `var/log/sauron/terminales/`: una grabación por terminal (`.log`) con sus tiempos (`.tiempos`). Se ve
+      con `scriptreplay --log-timing X.tiempos --log-out X.log`.
+    - `home/*/.bash_history`: con la hora de cada orden (líneas `#epoch`).
+  - `ordenes/`: la última salida de cada orden del perfil.
+  - `versiones/`: cada versión distinta de cada fichero, como `ruta@AAAAMMDD-HHMMSS`.
+  - `borrados/`: lo que ha desaparecido de la VM.
+  - `cambios.csv`: hora de la recogida, ruta, nuevo, modificado, borrado o encoge, tamaño, hora del fichero y
+    sha256.
+  - `recogidas.csv`: una línea por recogida.
+  - `omitidos.txt`: ficheros no recogidos por tamaño (más de 20 MB).
+- `ENTREGAS/<APELLIDO_NOMBRE>/` y `ENTREGAS/entregas.csv`: hora, IP, MAC, puesto, nombre original y final, y
+  sha256.
+- `eventos.csv`, `maquinas.json`, `puestos.json`.
+
+Se recogen siempre:
+- las grabaciones de las terminales y los historiales de bash;
+- todo lo creado o modificado desde que se creó el examen en `/etc`, `/home`, `/root`, `/srv`, `/var/www` y
+  `/opt`, salvo contraseñas y claves;
+- lo que diga el perfil.
+
+## 6. Perfiles de recogida
+
+Los perfiles están en `DATOS/PERFILES/`. Sauron trae el perfil de ejemplo `basico` y, al arrancar, lo copia si
+falta; nunca sobrescribe ni borra los tuyos. Los perfiles de cada examen no van en el programa (se publica en
+GitHub y desvelarían el examen): se crean en el panel y se quedan en `DATOS/PERFILES/` de cada PC.
+
+Para un examen nuevo:
+1. En **Perfiles de recogida**, abre el perfil más parecido (o `basico`), cambia el nombre (por ejemplo
+   `SMR2B_SeR_2EV`) y pulsa **Guardar**: queda una copia con el nombre nuevo.
+2. Ajusta la descripción, los ficheros y las órdenes al enunciado, y pruébalo antes del examen.
+3. En **Nuevo examen**, elige ese perfil. Cuando el examen esté corregido, puedes borrarlo o guardarlo.
+
+Se editan en **Perfiles de recogida**:
+
+```
+[ficheros]          ficheros o carpetas (con comodines) que se recogen siempre
+[ficheros srv]      solo en el servidor (y [ficheros cli], solo en el cliente)
+[cambiados]         carpetas en las que se recoge lo modificado desde el inicio
+[excluir]           expresiones regulares de rutas que no se recogen
+[ordenes]           nombre = orden   (como root, 30 s como máximo; $SAURON_DESDE = inicio del examen
+                    en la hora local de la VM, $SAURON_DESDE_EPOCH = el mismo instante en segundos)
+[ordenes srv]       y [ordenes cli]
+```
+
+## 7. Configuración
+
+`DATOS/configuracion.ini` se lee al arrancar:
+
+| Clave | Por defecto | Qué es |
+|---|---|---|
+| `puerto_panel` | 8781 | Panel, solo en 127.0.0.1 |
+| `puerto_registro` | 8782 | Registro del alumnado. Si lo cambias, vuelve a ejecutar `preparar_pc.sh` (o `Preparar_PC_Windows.bat`) |
+| `intervalo_recogida` | 600 | Intervalo por defecto, en segundos |
+| `recogidas_simultaneas` | 8 | VM que se recogen a la vez |
+| `tamano_maximo_mb` | 20 | Tamaño máximo de un fichero recogido |
+| `tiempo_maximo_recogida` | 180 | Segundos antes de cortar una recogida |
+| `usuario_ssh` | user | Usuario con el que se entra en las VM |
+| `buscar_actualizaciones` | si | Al arrancar, mira en GitHub si hay una versión nueva (`no` para no mirar) |
+
+La clave SSH del profesor está en `DATOS/claves/`. Se crea al arrancar Sauron por primera vez y no sale del PC.
+
+## 8. Seguridad
+
+- El panel solo se ve en este PC: escucha en 127.0.0.1, pide el token de la sesión y rechaza los `Host` y
+  `Origin` extraños.
+- El registro solo escucha con un examen abierto y sin terminar. Solo sirve la página y el script de alta y
+  recibe altas (con el registro abierto) y avisos autenticados con el token de cada VM. Nunca devuelve datos de
+  otros alumnos.
+- Cada versión pasa `python3 pruebas/prueba_seguridad.py`.
+- Las capturas de pantalla no están implementadas. Nunca deben usarse en portátiles propios del alumnado.
+
+## 9. Versiones nuevas y «Acerca de»
+
+- La versión instalada se ve siempre en la barra superior del panel, junto a «Sauron», y en el pie.
+- **Ayuda > Acerca de**: versión, autor, licencia, sistema, carpeta del programa y dirección de las versiones.
+- **Al arrancar**, Sauron mira en GitHub si hay una versión nueva (sin Internet, no pasa nada). Si la hay, lo dice
+  en la ventana de Sauron y en el panel, y el menú Ayuda la marca como «nueva».
+- **Ayuda > Actualizar** consulta GitHub en ese momento. Si hay una versión nueva, «Actualizar ahora» la descarga,
+  apaga Sauron unos segundos, la instala en la misma carpeta y vuelve a abrir el panel en la misma pestaña.
+  - Los datos (`DATOS/`: exámenes, evidencias, perfiles, clave SSH, configuración) no se tocan.
+  - Antes se guarda una copia del programa en `DATOS/COPIAS_PROGRAMA/` (las tres últimas), por si hubiera que
+    volver atrás.
+  - No deja actualizar con un examen en marcha (registro, recogida o buzón abiertos): termínalo o ciérralos antes.
+  - Si algo falla, Sauron vuelve a arrancar con la versión que había y lo explica en su ventana. También se puede
+    actualizar a mano: descarga el ZIP nuevo y ejecuta su instalador, que actualiza la instalación existente.
+- Sauron solo pide a GitHub la página de la última versión y, al actualizar, el ZIP. No envía ningún dato.
