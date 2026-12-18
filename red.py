@@ -20,6 +20,8 @@ from pathlib import Path
 
 from motor import BASE, CERROJO, EN_WINDOWS, ErrorSauron, ahora
 
+# Igual que en el ayudante: al menos dos etiquetas («org» solo no vale)
+DOMINIO = re.compile(r"(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
 AYUDANTE = Path(os.environ.get("SAURON_AYUDANTE_RED", "/usr/local/lib/sauron/red_aislada"))
 FUENTE = BASE / "ayudante" / "red_aislada.py"
 RUN = Path("/run/sauron")
@@ -149,9 +151,19 @@ class Red:
 
     def internet(self, modo, dominios=""):
         if modo == "dominios":
-            lista = [d for d in re.split(r"[\s,;]+", dominios.strip().lower()) if d]
-            self._guarda_config(dominios=", ".join(lista))
+            lista = []
+            for d in re.split(r"[\s,;]+", (dominios or "").strip().lower()):
+                d = re.sub(r"^(\*\.|\.)+", "", d).strip(".")  # «*.educa.madrid.org» o «.org» -> sin prefijo
+                if not d:
+                    continue
+                if not DOMINIO.fullmatch(d):
+                    raise ErrorSauron(f"«{d[:80]}» no es un dominio completo: escribe, por ejemplo, educa.madrid.org")
+                if d not in lista:
+                    lista.append(d)
+            if not lista:
+                raise ErrorSauron("Escribe al menos un dominio permitido, por ejemplo educa.madrid.org")
             e = self._llama("internet", "dominios", entrada="\n".join(lista) + "\n")
+            self._guarda_config(dominios=", ".join(lista))  # solo si el ayudante la ha aceptado
         else:
             e = self._llama("internet", modo)
         texto = {"no": "sin internet", "si": "con internet",
