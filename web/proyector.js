@@ -28,6 +28,7 @@ async function refrescar() {
   ver("#s-aviso", ex.registro_abierto);
   $("#orden").textContent = `wget -qO- ${url}/alta | sudo bash`;
   $("#orden-curl").textContent = `curl -s ${url}/alta | sudo bash`;
+  $("#orden-win").textContent = `irm ${url}/alta.ps1 | iex`;
   const b = ex.buzon;
   ver("#buzon-abierto", b.abierto);
   ver("#b-linux", b.abierto);

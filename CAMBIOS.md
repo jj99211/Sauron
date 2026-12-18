@@ -1,5 +1,22 @@
 # Cambios de Sauron
 
+## 1.30 (18/12/2026)
+
+- **Máquinas virtuales Windows** (Windows Server o cliente), solas o mezcladas con Linux en el mismo examen:
+  - Alta en PowerShell como administrador: `irm http://IP:8782/alta.ps1 | iex`. Mismas preguntas y comprobaciones
+    de red que en Linux.
+  - Activa OpenSSH; si falta (Windows Server 2016, o sin Windows Update), lo instala desde el PC del profesor o,
+    si no lo tiene, desde GitHub. **Ayuda > Descargar OpenSSH para Windows** lo deja en el PC del profesor para
+    las aulas sin internet.
+  - No crea usuarios: la clave del profesor va a la cuenta de administrador que hace el alta.
+  - Graba las sesiones de PowerShell (transcripción) y avisa cada minuto (tarea programada, sin PowerShell para
+    no llenar las transcripciones).
+  - Recogida por SSH con PowerShell: transcripciones, historiales de PSReadLine, ficheros cambiados y órdenes de
+    serie (red, servicios, roles, usuarios, procesos, recursos compartidos, eventos, Active Directory, GPO, DNS,
+    DHCP, IIS). Secciones `[... windows]` en los perfiles.
+  - Baja: `sauron-baja.ps1`.
+  - Probado con Windows Server 2016 (en español), con y sin internet.
+
 ## 1.20 (18/12/2026)
 
 - **Vista proyector**: botón en «Alta del alumnado». Página para proyectar al alumnado, en letra grande, con solo

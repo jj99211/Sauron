@@ -123,6 +123,10 @@ def main():
         ok(st == 200 and "wget -qO-" in txt, "página de alta")
         st, txt, _ = peticion(REGISTRO, "GET", "/alta", host=ip_red)
         ok(st == 200 and "sauron-profesor" in txt and txt.isascii(), "script de alta (ASCII, con la clave)")
+        st, txt, _ = peticion(REGISTRO, "GET", "/alta.ps1", host=ip_red)
+        ok(st == 200 and "sauron-profesor" in txt and txt.isascii() and "@@" not in txt,
+           "script de alta de Windows (ASCII, con la clave y el servidor)")
+        ok(peticion(REGISTRO, "GET", "/openssh.zip", host=ip_red)[0] == 404, "sin descargar, no se sirve OpenSSH")
         for ruta in ("/api/estado", "/api/descargar", "/entrar", "/app.js", "/api/maquina?id=x", "/api/acerca",
                      "/api/actualizacion"):
             ok(peticion(REGISTRO, "GET", ruta, host=ip_red)[0] == 404, f"el registro no sirve {ruta}")
@@ -141,6 +145,10 @@ def main():
         resp = dict(l.split("=", 1) for l in txt.split() if "=" in l)
         ok(st == 200 and resp.get("id") and resp.get("token"), "alta aceptada con id y token")
         ok(ip_red not in txt and "PEREZ" not in txt, "la respuesta del alta no trae datos de nadie")
+        win = {**alta, "mac": "08:00:27:12:12:12", "hostname": "WS2016", "puesto": "9", "so": "windows",
+               "ip": "", "usuario_ssh": "Administrador & del C:"}
+        st, txt, _ = peticion(REGISTRO, "POST", "/api/alta", urlencode(win), F, host=ip_red)
+        ok(st == 400 and "no válido" in txt, "alta de Windows con un usuario raro: rechazada")
         otra = {**alta, "mac": "08:00:27:dd:ee:ff", "hostname": "clon", "puesto": "8"}
         st, txt, _ = peticion(REGISTRO, "POST", "/api/alta", urlencode(otra), F, host=ip_red)
         ok(st == 400 and "misma IP" in txt, "alta de otra máquina con la IP de una encendida: rechazada")
@@ -183,6 +191,19 @@ def main():
         ok(st == 400 and "cerrado" in txt, "con el registro cerrado no se aceptan altas")
         st, txt, _ = peticion(REGISTRO, "GET", "/alta", host=ip_red)
         ok("cerrado" in txt and "sauron-profesor" not in txt, "con el registro cerrado no se da el script")
+        st, txt, _ = peticion(REGISTRO, "GET", "/alta.ps1", host=ip_red)
+        ok("cerrado" in txt and "sauron-profesor" not in txt, "ni el de Windows")
+        (datos / "OpenSSH-Win64.zip").write_bytes(b"PK")
+        ok(peticion(REGISTRO, "GET", "/openssh.zip", host=ip_red)[0] == 404, "ni OpenSSH")
+
+        print("Recogida en Windows")
+        sys.path.insert(0, str(RAIZ))
+        import recogida as R
+        guion = R.script_windows(None, "srv", 0, 1024)
+        ok(guion.isascii() and "$ORDENES.Add(@('dns'" in guion and "ConvertTo-Json" not in guion,
+           "el script de Windows se genera (ASCII, con las órdenes por defecto)")
+        ok("'" not in R.ORDEN_WIN.split('"', 2)[0] and R.ORDEN_WIN.count('"') == 2,
+           "la orden remota de Windows va entre comillas dobles (cmd.exe)")
 
         print("Buzón")
         sys.path.insert(0, str(RAIZ))

@@ -134,6 +134,14 @@ def es_mac_de_vm(mac):
     return bool(mac) and mac.startswith(PREFIJOS_MAC_VM)
 
 
+def usuario_ssh_valido(texto):
+    """Cuenta de Windows con la que entra el profesor: «usuario» o «DOMINIO\\usuario»."""
+    t = (texto or "").strip()
+    if not re.fullmatch(r"([A-Za-z0-9._-]{1,64}\\)?[A-Za-z0-9._ -]{1,64}", t):
+        raise ErrorSauron("Nombre de usuario de Windows no válido")
+    return t
+
+
 def ip_valida(ip):
     ip = (ip or "").strip()
     if ip.startswith("::ffff:"):
@@ -521,7 +529,7 @@ class Motor:
         for mid, m in otro.maquinas.items():
             nueva = {k: v for k, v in m.items() if k in (
                 "id", "token", "tipo", "mac", "ip", "hostname", "sistema", "papel", "puesto",
-                "puerto_ssh", "alta", "boot_id")}
+                "puerto_ssh", "alta", "boot_id", "so", "usuario_ssh")}
             nueva["importada_de"] = otro.id
             nueva["reinicios"] = 0
             examen.maquinas[mid] = nueva
@@ -561,7 +569,7 @@ class Motor:
     # ---- altas y avisos (llegan del servicio de registro)
 
     def alta(self, d, ip_origen):
-        """Alta de una VM Linux. Devuelve la máquina (con su token)."""
+        """Alta de una VM Linux o Windows. Devuelve la máquina (con su token)."""
         ex = self.examen
         if not ex or not ex.info.get("registro_abierto"):
             raise ErrorSauron("El registro está cerrado")
@@ -573,6 +581,8 @@ class Motor:
         papel = (d.get("papel") or "").strip().lower()
         papel = papel if papel in ("srv", "cli") else "vm"
         apellido, nombre = normaliza_alumno(d.get("apellido", "")), normaliza_alumno(d.get("nombre", ""))
+        windows = d.get("so") == "windows"
+        usuario_ssh = usuario_ssh_valido(d.get("usuario_ssh")) if windows else ""
         problema = self.problema_de_red(ip, ip_origen)
         if problema:
             raise ErrorSauron(problema + " " + CONSEJO_RED)
@@ -602,6 +612,7 @@ class Motor:
                 "hostname": nombre_seguro(d.get("hostname", ""), "")[:60],
                 "sistema": d.get("sistema", "")[:80], "boot_id": d.get("boot_id", "")[:40],
                 "puerto_ssh": int(d.get("puerto_ssh") or 22), "realta": ahora(),
+                "so": "windows" if windows else "linux", "usuario_ssh": usuario_ssh,
                 "ultimo_aviso": ahora(), "ultimo_aviso_epoch": time.time(),
             })
             claves = d.get("claves_host", "")

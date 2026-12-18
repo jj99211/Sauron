@@ -1,7 +1,10 @@
-"""Recogida periódica de evidencias por SSH (VM Linux, usuario `user` con sudo).
+"""Recogida periódica de evidencias por SSH.
 
-Cada recogida trae un tar.gz con los ficheros del perfil y la salida de sus órdenes. En la carpeta de la
-máquina quedan:
+  * VM Linux: usuario `user` con sudo; la recogida devuelve un tar.gz.
+  * VM Windows: la cuenta de administrador que hizo el alta; la recogida (PowerShell) devuelve un ZIP en base64.
+    Las rutas de Windows se guardan con «/» y sin los dos puntos: C/Users/...
+
+Cada recogida trae los ficheros del perfil y la salida de sus órdenes. En la carpeta de la máquina quedan:
   actual/      copia del estado actual (misma ruta que en la VM)
   ordenes/     última salida de cada orden
   versiones/   cada versión distinta de cada fichero: ruta@AAAAMMDD-HHMMSS
@@ -9,6 +12,7 @@ máquina quedan:
   cambios.csv  hora de la recogida, ruta, nuevo/modificado/borrado, tamaño, hora del fichero, sha256
   recogidas.csv  una línea por recogida (resultado, ficheros, cambios, duración, error)
 """
+import base64
 import configparser
 import csv
 import hashlib
@@ -20,6 +24,7 @@ import subprocess
 import tarfile
 import threading
 import time
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -37,8 +42,58 @@ EXCLUIR_DEFECTO = [
     r"^/home/user/\.ssh/authorized_keys$", r"/\.ssh/id_", r"/\.cache/", r"/\.mozilla/", r"/snap/", r"/\.local/share/Trash/",
     r"/\.config/(google-chrome|chromium|Code)/", r"/\.vscode-server/",
 ]
+# Windows: siempre se recogen las transcripciones de PowerShell y los historiales de PSReadLine
+COMUNES_WIN = [r"C:\ProgramData\Sauron\transcripciones",
+               r"C:\Users\*\AppData\Roaming\Microsoft\Windows\PowerShell\PSReadLine"]
+CAMBIADOS_DEFECTO_WIN = [r"C:\Users", r"C:\inetpub", r"C:\Windows\System32\dns", r"C:\Windows\System32\drivers\etc",
+                         r"C:\Windows\SYSVOL\domain"]
+# Sobre la ruta con «/» y sin distinguir mayúsculas
+EXCLUIR_DEFECTO_WIN = [
+    r"/AppData/(Local|LocalLow)/", r"/AppData/Roaming/Microsoft/(Windows/Recent|Crypto|Protect|SystemCertificates|Credentials|Vault)/",
+    r"/AppData/Roaming/(Mozilla|Code|Google)/", r"/ntuser\.", r"/UsrClass\.dat", r"/\.ssh/",
+    r"\.(blf|regtrans-ms|log1|log2|etl)$", r"/inetpub/temp/", r"/Users/[^/]+/(Searches|Links|Contacts|Favorites)/", r"/desktop\.ini$",
+]
+# Órdenes de Windows si el perfil no trae [ordenes windows]. Las de roles que no estén instalados no dan nada.
+ORDENES_WIN = [
+    ("red", "ipconfig /all; route print -4"),
+    ("servicios", "Get-Service | Where-Object Status -eq Running | Format-Table -AutoSize Name, DisplayName"),
+    ("roles", "if (Get-Command Get-WindowsFeature -ErrorAction SilentlyContinue) { Get-WindowsFeature | Where-Object Installed | Format-Table -AutoSize Name, DisplayName }"),
+    ("usuarios_locales", "Get-LocalUser | Format-Table -AutoSize Name, Enabled, LastLogon, PasswordLastSet; "
+                         "Get-LocalGroupMember -SID S-1-5-32-544 | Format-Table -AutoSize"),
+    ("procesos", "Get-Process | Where-Object StartTime | Sort-Object StartTime | Select-Object -Last 60 StartTime, Id, ProcessName, MainWindowTitle | Format-Table -AutoSize"),
+    ("compartidos", "Get-SmbShare | Format-Table -AutoSize; Get-SmbShare | Where-Object Name -notmatch '[$]$' | "
+                    "ForEach-Object { Get-SmbShareAccess -Name $_.Name } | Format-Table -AutoSize"),
+    ("eventos", "Get-WinEvent -FilterHashtable @{LogName='System','Application'; StartTime=$SAURON_DESDE; Level=1,2,3} "
+                "-MaxEvents 300 | Format-Table -Wrap TimeCreated, Id, ProviderName, Message"),
+    ("eventos_cuentas", "Get-WinEvent -FilterHashtable @{LogName='Security'; StartTime=$SAURON_DESDE; "
+                        "Id=4720,4722,4724,4725,4726,4728,4732,4738,4740,4756} -MaxEvents 300 | Format-Table -Wrap TimeCreated, Id, Message"),
+    ("active_directory", "if (Get-Service NTDS -ErrorAction SilentlyContinue) { Get-ADDomain | Format-List Name, DNSRoot, NetBIOSName; "
+                         "Get-ADOrganizationalUnit -Filter * | Format-Table -AutoSize Name, DistinguishedName; "
+                         "Get-ADUser -Filter * -Properties whenCreated, whenChanged | Format-Table -AutoSize SamAccountName, Enabled, DistinguishedName, whenCreated, whenChanged; "
+                         "Get-ADGroup -Filter * -Properties Members | Format-Table -AutoSize Name, GroupScope, @{n='Miembros';e={$_.Members.Count}}; "
+                         "Get-ADComputer -Filter * | Format-Table -AutoSize Name, DistinguishedName }"),
+    ("gpo", "if (Get-Service NTDS -ErrorAction SilentlyContinue) { Get-GPO -All | Format-Table -AutoSize DisplayName, GpoStatus, CreationTime, ModificationTime }"),
+    ("dns", "if (Get-Service DNS -ErrorAction SilentlyContinue) { Get-DnsServerZone | Format-Table -AutoSize; "
+            "Get-DnsServerZone | Where-Object { -not $_.IsAutoCreated -and $_.ZoneName -ne 'TrustAnchors' } | "
+            "ForEach-Object { '== ' + $_.ZoneName; Get-DnsServerResourceRecord -ZoneName $_.ZoneName | Format-Table -AutoSize } }"),
+    ("dhcp", "if (Get-Service DHCPServer -ErrorAction SilentlyContinue) { Get-DhcpServerv4Scope | Format-Table -AutoSize; "
+             "Get-DhcpServerv4Scope | ForEach-Object { '== ' + $_.ScopeId; Get-DhcpServerv4OptionValue -ScopeId $_.ScopeId | Format-Table -AutoSize; "
+             "Get-DhcpServerv4Reservation -ScopeId $_.ScopeId | Format-Table -AutoSize; Get-DhcpServerv4Lease -ScopeId $_.ScopeId | Format-Table -AutoSize } }"),
+    ("iis", "if (Get-Service W3SVC -ErrorAction SilentlyContinue) { Import-Module WebAdministration; Get-Website | Format-Table -AutoSize; Get-WebBinding | Format-Table -AutoSize }"),
+]
+# Orden remota en Windows: el shell de OpenSSH es cmd.exe. PowerShell lee el script en base64 por líneas cortas
+# hasta «FIN» (leer de golpe una línea larga de la entrada falla según el tamaño) y lo ejecuta en ese mismo
+# proceso: la transcripción por directiva no se puede parar, y así cada recogida deja una sola transcripción.
+ORDEN_WIN = ('powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "'
+             "$t = New-Object Text.StringBuilder; "
+             "while (($l = [Console]::In.ReadLine()) -ne $null -and $l -ne 'FIN') { [void]$t.Append($l) }; "
+             "Invoke-Expression ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($t.ToString())))"
+             '"')
+
 # Ficheros que solo crecen: se guarda la última copia, no cada versión
-SIN_VERSIONES = re.compile(r"^(var/log/sauron/terminales/|home/[^/]+/\.bash_history$|root/\.bash_history$)")
+SIN_VERSIONES = re.compile(r"^(var/log/sauron/terminales/|home/[^/]+/\.bash_history$|root/\.bash_history$"
+                           r"|C/ProgramData/Sauron/transcripciones/|C/Users/[^/]+/AppData/Roaming/Microsoft/Windows/"
+                           r"PowerShell/PSReadLine/[^/]+_history\.txt$)", re.IGNORECASE)
 
 
 def lee_perfil(ruta):
@@ -77,9 +132,9 @@ def _lista(perfil, seccion, papel):
     return salida
 
 
-def _ordenes(perfil, papel):
+def _ordenes(perfil, papel, seccion="ordenes"):
     salida = []
-    for s in ("ordenes", f"ordenes {papel}"):
+    for s in (seccion, f"{seccion} {papel}"):
         if perfil and perfil.has_section(s):
             for nombre, orden in perfil[s].items():
                 if orden:
@@ -112,6 +167,30 @@ def script_remoto(perfil, papel, desde_epoch, max_kb):
         "ORDEN_NOMBRE=(" + " ".join(q(n) for n, _ in ordenes) + ")",
         "ORDEN_TEXTO=(" + " ".join(q(o) for _, o in ordenes) + ")",
         (BASE / "plantillas" / "recogida_linux.sh").read_text(encoding="utf-8"),
+    ]
+    return "\n".join(partes) + "\n"
+
+
+def _ps(texto):
+    return "'" + str(texto).replace("'", "''") + "'"
+
+
+def script_windows(perfil, papel, desde_epoch, max_kb):
+    """Script de PowerShell que se ejecuta en la VM Windows y escribe un ZIP en base64 en la salida."""
+    ficheros = COMUNES_WIN + _lista(perfil, "ficheros windows", papel)
+    con_cambiados = perfil and any(perfil.has_section(x) for x in ("cambiados windows", f"cambiados windows {papel}"))
+    cambiados = _lista(perfil, "cambiados windows", papel) if con_cambiados else CAMBIADOS_DEFECTO_WIN
+    excluir = EXCLUIR_DEFECTO_WIN + _lista(perfil, "excluir windows", papel)
+    ordenes = _ordenes(perfil, papel, "ordenes windows") or ORDENES_WIN
+    partes = [
+        f"$DESDE_EPOCH = {int(desde_epoch)}",
+        f"$MAX_KB = {int(max_kb)}",
+        "$FICHEROS = @(" + ", ".join(_ps(f) for f in ficheros) + ")",
+        "$CAMBIADOS = @(" + ", ".join(_ps(d) for d in cambiados) + ")",
+        f"$EXCLUIR = {_ps('|'.join(excluir))}",
+        "$ORDENES = New-Object Collections.ArrayList",
+        *[f"[void]$ORDENES.Add(@({_ps(n)}, {_ps(o)}))" for n, o in ordenes],
+        (BASE / "plantillas" / "recogida_windows.ps1").read_text(encoding="utf-8"),
     ]
     return "\n".join(partes) + "\n"
 
@@ -220,6 +299,8 @@ class Recolector:
         # que no existe (no hay /dev/null)
         conocidas = f'"{known.as_posix()}"'
         global_ = f'"{(known.parent / "ninguno").as_posix()}"' if EN_WINDOWS else "/dev/null"
+        windows = m.get("so") == "windows"
+        usuario = m.get("usuario_ssh") or cfg["usuario_ssh"]
         return ["ssh", "-i", str(self.motor.clave), "-p", str(puerto),
                 "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "ConnectTimeout=6",
                 "-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=3",
@@ -227,7 +308,7 @@ class Recolector:
                 "-o", f"HostKeyAlias=sauron-{m['id']}",
                 "-o", f"StrictHostKeyChecking={'yes' if con_clave else 'accept-new'}",
                 "-o", "LogLevel=ERROR", "-o", "RequestTTY=no",
-                f"{cfg['usuario_ssh']}@{destino}", "sudo -n bash -s"]
+                "-l", usuario, destino, ORDEN_WIN if windows else "sudo -n bash -s"]
 
     def recoge(self, ex, mid, motivo):
         m = ex.maquinas.get(mid)
@@ -240,11 +321,14 @@ class Recolector:
             ruta = self.motor.datos / "PERFILES" / f"{nombre_perfil}.ini"
             if ruta.exists():
                 perfil = lee_perfil(ruta)
-        script = script_remoto(perfil, m.get("papel", "vm"), ex.info.get("inicio_epoch", 0),
-                               int(cfg["tamano_maximo_mb"]) * 1024)
+        windows = m.get("so") == "windows"
+        hacer = script_windows if windows else script_remoto
+        script = hacer(perfil, m.get("papel", "vm"), ex.info.get("inicio_epoch", 0), int(cfg["tamano_maximo_mb"]) * 1024)
+        if windows:
+            script = base64.encodebytes(script.encode("utf-8")).decode("ascii") + "FIN\n"
         carpeta = ex.carpeta / m.get("carpeta", ex.ruta_maquina(m))
         carpeta.mkdir(parents=True, exist_ok=True)
-        tmp = ex.carpeta / "ssh" / f"recogida_{mid}.tar.gz"
+        tmp = ex.carpeta / "ssh" / f"recogida_{mid}.{'b64' if windows else 'tar.gz'}"
         inicio = time.time()
         try:
             with open(tmp, "wb") as salida:
@@ -264,8 +348,15 @@ class Recolector:
         resumen = {"ficheros": 0, "cambios": 0, "bytes": tmp.stat().st_size}
         if ok:
             try:
+                if windows:  # base64 -> ZIP (lo último de la salida: antes puede haber avisos)
+                    texto = tmp.read_bytes().split()
+                    datos = base64.b64decode(texto[-1]) if texto else b""
+                    tmp.unlink()
+                    tmp = tmp.with_suffix(".zip")
+                    tmp.write_bytes(datos)
+                    resumen["bytes"] = len(datos)
                 resumen.update(self._procesa(tmp, carpeta, ex, m))
-            except (tarfile.TarError, OSError, EOFError) as e:
+            except (tarfile.TarError, zipfile.BadZipFile, ValueError, OSError, EOFError) as e:
                 ok, estado, error = False, "error", f"Paquete recibido dañado: {e}"
         tmp.unlink(missing_ok=True)
         duracion = round(time.time() - inicio, 1)
@@ -324,10 +415,8 @@ class Recolector:
         indice_ruta = carpeta / ".indice.json"
         indice = lee_json(indice_ruta, {})
         vistos, filas, n = set(), [], 0
-        with tarfile.open(tmp, "r:gz") as tar:
-            for miembro in tar:
-                if not miembro.isfile():
-                    continue
+        with _abre_paquete(tmp) as paquete:
+            for miembro, abrir in paquete:
                 ruta = miembro.name.lstrip("./")
                 if not ruta or ".." in Path(ruta).parts:
                     continue
@@ -337,7 +426,7 @@ class Recolector:
                 else:
                     destino = actual / ruta_local(ruta)
                     clave = ruta
-                origen = tar.extractfile(miembro)
+                origen = abrir()
                 if origen is None:
                     continue
                 n += 1
@@ -395,3 +484,39 @@ class Recolector:
                 w.writerows(filas)
         return {"ficheros": n, "cambios": len(filas),
                 "cambios_ficheros": sum(1 for f in filas if not f[1].startswith("_sauron/"))}
+
+
+class _Miembro:
+    def __init__(self, name, size, mtime):
+        self.name, self.size, self.mtime = name, size, mtime
+
+
+class _abre_paquete:
+    """Recorre un tar.gz (Linux) o un ZIP (Windows): (miembro, abrir) de cada fichero."""
+
+    def __init__(self, ruta):
+        self.ruta = Path(ruta)
+
+    def __enter__(self):
+        if self.ruta.suffix == ".zip":
+            self.z = zipfile.ZipFile(self.ruta)
+            self.t = None
+        else:
+            self.t = tarfile.open(self.ruta, "r:gz")
+            self.z = None
+        return self._recorre()
+
+    def _recorre(self):
+        if self.z:
+            for i in self.z.infolist():
+                if i.is_dir():
+                    continue
+                yield _Miembro(i.filename, i.file_size, time.mktime(i.date_time + (0, 0, -1))), \
+                    (lambda i=i: self.z.open(i))
+        else:
+            for m in self.t:
+                if m.isfile():
+                    yield m, (lambda m=m: self.t.extractfile(m))
+
+    def __exit__(self, *_):
+        (self.z or self.t).close()

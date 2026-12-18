@@ -106,6 +106,7 @@ function pinta() {
   const url = `http://${ipAnuncio}:${E.puerto_registro}`;
   $("#url-registro").textContent = url;
   $("#orden-alta").textContent = `wget -qO- ${url}/alta | sudo bash`;
+  $("#orden-alta-win").textContent = `irm ${url}/alta.ps1 | iex`;
   $("#aviso-red").textContent = E.aviso_red;
 
   // Cifras
@@ -198,6 +199,8 @@ function pintaAyuda() {
   $("#a-buzon").innerHTML = !b.disponible ? `<span class="etiq med">no disponible</span> El buzón Samba solo funciona con Sauron en Linux.` : b.preparado ? `<span class="etiq ok">preparado</span> recurso <b>${esc(b.recurso)}</b>, usuario <b>${esc(b.usuario)}</b>, contraseña <b>${esc(b.clave || "(no guardada: vuelve a ejecutar preparar_pc.sh)")}</b> · carpeta ${esc(b.carpeta)}`
     : `<span class="etiq mal">no preparado</span> (ejecuta <code>sudo ./preparar_pc.sh</code>)`;
   $("#a-clave").textContent = E.clave_publica;
+  const o = E.openssh_windows;
+  $("#a-openssh").innerHTML = o ? `<span class="etiq ok">descargado</span> ${esc(o.fecha)}, ${Math.round(o.bytes / 1048576)} MB` : `<span class="etiq med">no descargado</span>`;
   $("#a-datos").textContent = E.datos;
 }
 
@@ -255,7 +258,7 @@ async function detalle(id) {
   try {
     const d = await api("api/maquina?id=" + encodeURIComponent(id));
     const m = d.maquina;
-    const datos = ["puesto", "papel", "hostname", "ip", "mac", "sistema", "alta", "realta", "ultimo_aviso", "uptime", "boot_id", "reinicios", "puerto_ssh", "carpeta"]
+    const datos = ["puesto", "papel", "hostname", "ip", "mac", "sistema", "so", "usuario_ssh", "alta", "realta", "ultimo_aviso", "uptime", "boot_id", "reinicios", "puerto_ssh", "carpeta", "finalizada"]
       .map((k) => `<tr><th>${k}</th><td class="mono">${esc(m[k])}</td></tr>`).join("");
     const ips = (m.ips_anteriores || []).map((x) => `${esc(x[0])}: ${esc(x[1])}`).join("<br>");
     dialogo(`${m.papel} ${m.hostname}`, `<div class="dos"><div><table>${datos}</table>${ips ? `<p><b>IP anteriores</b><br>${ips}</p>` : ""}` +
@@ -470,6 +473,10 @@ async function actualizar() {
 }
 
 $("#m-acerca").addEventListener("click", acercaDe);
+$("#b-openssh").addEventListener("click", async () => {
+  const r = await accion("api/openssh/descargar", {}, "Descargando OpenSSH para Windows de GitHub…");
+  if (r) mensaje("OpenSSH para Windows descargado: las VM sin internet lo tomarán de este PC");
+});
 $("#m-actualizar").addEventListener("click", actualizar);
 
 vista();

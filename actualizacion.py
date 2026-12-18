@@ -51,6 +51,28 @@ def peticion(url, metodo="GET"):
     return urllib.request.Request(url, method=metodo, headers={"User-Agent": f"Sauron/{VERSION}"})
 
 
+OPENSSH_WINDOWS = os.environ.get(
+    "SAURON_OPENSSH", "https://github.com/PowerShell/Win32-OpenSSH/releases/latest/download/OpenSSH-Win64.zip")
+
+
+def descargar_openssh(datos):
+    """Descarga el ZIP oficial de OpenSSH para Windows a DATOS/: el alta de las VM Windows sin internet lo
+    toma del PC del profesor (Windows Server 2016 no trae OpenSSH)."""
+    destino = Path(datos) / "OpenSSH-Win64.zip"
+    tmp = destino.with_name(destino.name + ".tmp")
+    try:
+        with urllib.request.urlopen(peticion(OPENSSH_WINDOWS), timeout=120) as r, open(tmp, "wb") as f:
+            shutil.copyfileobj(r, f)
+        with zipfile.ZipFile(tmp) as z:
+            if not any(n.endswith("/sshd.exe") for n in z.namelist()):
+                raise ValueError("el ZIP no trae sshd.exe")
+    except (OSError, ValueError, zipfile.BadZipFile) as e:
+        tmp.unlink(missing_ok=True)
+        raise RuntimeError(f"No se ha podido descargar OpenSSH para Windows: {e}")
+    os.replace(tmp, destino)
+    return {"bytes": destino.stat().st_size}
+
+
 def numero_version(texto):
     try:
         return float(texto)

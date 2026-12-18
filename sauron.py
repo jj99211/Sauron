@@ -278,6 +278,11 @@ class Panel(Base):
             M.abre_carpeta(carpeta)
         elif ruta == "/api/actualizar":
             return app.actualizar()
+        elif ruta == "/api/openssh/descargar":
+            try:
+                return A.descargar_openssh(mo.datos)
+            except RuntimeError as e:
+                raise ErrorSauron(str(e))
         elif ruta == "/api/salir":
             threading.Timer(0.5, app.apagar).start()
         else:
@@ -332,6 +337,18 @@ class Registro(Base):
                 texto = (BASE / "plantillas" / "alta_linux.sh").read_text(encoding="utf-8")
                 texto = texto.replace("@@SERVIDOR@@", self._servidor()).replace("@@CLAVE@@", self.app.motor.clave_publica())
             return self._enviar(200, texto, "text/plain; charset=utf-8")
+        if ruta == "/alta.ps1":
+            if not ex or not ex.info.get("registro_abierto"):
+                texto = "Write-Host 'Sauron: el registro esta cerrado. Pide al profesor que lo abra.' -ForegroundColor Red\n"
+            else:
+                texto = (BASE / "plantillas" / "alta_windows.ps1").read_text(encoding="utf-8")
+                texto = texto.replace("@@SERVIDOR@@", self._servidor()).replace("@@CLAVE@@", self.app.motor.clave_publica())
+            return self._enviar(200, texto, "text/plain; charset=utf-8")
+        if ruta == "/openssh.zip":  # para instalar OpenSSH en Windows sin internet (lo descarga antes el profesor)
+            zipruta = self.app.motor.datos / "OpenSSH-Win64.zip"
+            if ex and ex.info.get("registro_abierto") and zipruta.is_file():
+                return self._enviar(200, zipruta.read_bytes(), "application/zip")
+            return self._enviar(404, "No disponible", "text/plain; charset=utf-8")
         if ruta in ("/", "/index.html"):
             return self._enviar(200, self._pagina(ex), "text/html; charset=utf-8")
         self._enviar(404, "No encontrado", "text/plain; charset=utf-8")
@@ -348,12 +365,15 @@ class Registro(Base):
             if ex.info.get("registro_abierto"):
                 partes.append(f"""
 <section class="aviso"><b>Antes de empezar:</b> {e(AVISO_RED)}</section>
-<section><h3>1. En cada máquina virtual Linux (servidor y cliente)</h3>
-<p>Con la tarjeta de red en <b>adaptador puente</b>, abre una terminal y copia esta orden:</p>
+<section><h3>1. En cada máquina virtual (servidor y cliente)</h3>
+<p>Con la tarjeta de red en <b>adaptador puente</b>, copia esta orden:</p>
+<p><b>Linux</b>, en una terminal:</p>
 <pre>wget -qO- {e(s)}/alta | sudo bash</pre>
 <p>Si tienes <code>curl</code>, también vale: <code>curl -s {e(s)}/alta | sudo bash</code></p>
+<p><b>Windows</b>, en PowerShell como administrador (clic derecho &gt; Ejecutar como administrador):</p>
+<pre>irm {e(s)}/alta.ps1 | iex</pre>
 <p>Te pedirá el número de puesto, el primer apellido, el nombre y si es el servidor o el cliente.
-Al terminar, cierra la terminal y abre otra.</p></section>
+Al terminar, cierra la terminal (o PowerShell) y abre otra.</p></section>
 <section><h3>2. En el ordenador del puesto (si vas a entregar ficheros desde él)</h3>
 <p>Desde el navegador del propio ordenador, no desde la máquina virtual.</p>
 <form method="post" action="/anfitrion">
@@ -480,6 +500,7 @@ class App:
             "registro_escuchando": bool(self.registro), "error_registro": self.error_registro,
             "buzon": self.buzon.estado(), "clave_publica": mo.clave_publica(),
             "datos": str(mo.datos), "aviso_red": AVISO_RED, "examen": None,
+            "openssh_windows": openssh_windows(mo.datos),
         }
         if ex:
             maquinas = []
@@ -584,6 +605,14 @@ ESPERA_PRIMERA_RECOGIDA = 8  # segundos tras el alta (el script aún deja el avi
 AVISO_RED = ("Todas las máquinas deben estar en la misma red que el ordenador del profesor: tarjeta de red de "
              "la máquina virtual en «Adaptador puente», sobre la tarjeta de red física por cable. En un portátil, "
              "nunca sobre la wifi (si no tiene toma de red, usa un adaptador USB-Ethernet). En NAT no funciona.")
+
+
+def openssh_windows(datos):
+    """El ZIP de OpenSSH para Windows que se sirve a las VM sin internet, si está descargado."""
+    ruta = Path(datos) / "OpenSSH-Win64.zip"
+    if not ruta.is_file():
+        return None
+    return {"bytes": ruta.stat().st_size, "fecha": time.strftime("%Y-%m-%d %H:%M", time.localtime(ruta.stat().st_mtime))}
 
 
 def acerca():

@@ -45,8 +45,10 @@
     <div class="panel" id="p-alta">
       <h2>Alta del alumnado <a class="boton mini sec" href="proyector" target="_blank" rel="noopener" title="Solo la orden de alta y el buzón, en letra grande: para proyectarla al alumnado">Vista proyector</a></h2>
       <p class="msg aviso" id="aviso-red"></p>
-      <p>Que el alumnado abra en el navegador <b id="url-registro"></b> o ejecute en cada VM Linux (en adaptador puente):</p>
+      <p>Que el alumnado abra en el navegador <b id="url-registro"></b> o ejecute en cada VM (en adaptador puente). <b>Linux</b>, en una terminal:</p>
       <div class="codigo" id="orden-alta"></div>
+      <p><b>Windows</b>, en PowerShell como administrador:</p>
+      <div class="codigo" id="orden-alta-win"></div>
       <p class="suave">Si la VM tiene <code>curl</code>, también vale <code>curl -s …/alta | sudo bash</code>. Ubuntu Desktop no lo trae de serie.</p>
       <p class="suave">IP de este PC que se anuncia: <select id="ip-anuncio" style="width:auto"></select> · El alta pide puesto, primer apellido, nombre y si es servidor o cliente. Para el buzón, el ordenador del puesto se registra desde esa página.</p>
     </div>
@@ -83,6 +85,7 @@
       <li><code>[excluir]</code>: expresiones regulares de rutas que no se recogen (las contraseñas y claves ya se excluyen).</li>
       <li><code>[ordenes]</code> (y <code>[ordenes srv]</code>, <code>[ordenes cli]</code>): <code>nombre = orden</code>. Se ejecutan como root, con 30 s como máximo; la salida se guarda con su hora. <code>$SAURON_DESDE</code> es la hora de inicio del examen (para <code>journalctl --since</code>).</li>
       <li>Siempre se recogen las grabaciones de las terminales y los historiales de bash.</li>
+      <li><b>VM Windows</b>: <code>[ficheros windows]</code>, <code>[cambiados windows]</code>, <code>[excluir windows]</code> y <code>[ordenes windows]</code> (también con <code>srv</code> o <code>cli</code> detrás). Rutas de Windows (<code>C:\inetpub\wwwroot</code>); las órdenes son de PowerShell y <code>$SAURON_DESDE</code> es la hora de inicio. Sin <code>[ordenes windows]</code> se recogen red, servicios, roles, usuarios, procesos, recursos compartidos, eventos y, si están instalados, Active Directory, GPO, DNS, DHCP e IIS. Siempre se recogen las transcripciones de PowerShell y los historiales de PSReadLine.</li>
     </ul></details>
   </div>
 </section>
@@ -98,6 +101,11 @@
     </ol>
     <p>Estado del buzón: <span id="a-buzon"></span></p>
   </div>
+  <div class="panel"><h2>Máquinas virtuales Windows</h2>
+    <p>En cada VM Windows (Windows Server o cliente), el alumno abre <b>PowerShell como administrador</b> y ejecuta la orden de alta (<code>irm …/alta.ps1 | iex</code>). Activa OpenSSH con tu clave para la cuenta de administrador con la que hace el alta (no crea usuarios), deja el aviso de cada minuto y graba las sesiones de PowerShell (transcripción).</p>
+    <p>Si a la VM le falta OpenSSH (Windows Server 2016, o sin Windows Update), el alta lo descarga de este PC y, si no lo tiene, de internet. Para aulas sin internet, descárgalo aquí antes del examen:
+    <span id="a-openssh"></span> <button class="mini sec" type="button" id="b-openssh">Descargar OpenSSH para Windows</button></p>
+    <p class="suave">Después del examen, para quitarlo de la VM: <code>&amp; "$env:ProgramData\Sauron\sauron-baja.ps1"</code> en PowerShell como administrador.</p></div>
   <div class="panel"><h2>Clave pública del profesor</h2><p class="suave">El alta la instala en el usuario <code>user</code> de cada VM. La privada está en DATOS/claves y no sale de este PC.</p><div class="codigo" id="a-clave"></div></div>
   <div class="panel"><h2>Datos</h2><p>Carpeta de datos: <span class="mono" id="a-datos"></span>. La configuración (puertos, intervalo, tamaño máximo) está en <code>configuracion.ini</code> y se lee al arrancar.</p>
   <p>Manual completo: <code>MANUAL_USUARIO.md</code> en la carpeta de Sauron. Versiones nuevas: menú Ayuda &gt; Actualizar.</p></div>

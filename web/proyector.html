@@ -13,7 +13,7 @@ header h1{margin:0;font-size:1.5em;flex:1;overflow:hidden;text-overflow:ellipsis
 main{flex:1;display:flex;flex-direction:column;gap:.8em;padding:.8em 1.2em}
 section{background:#fff;border:2px solid var(--borde);border-radius:.5em;padding:.5em 1em}
 h2{margin:.1em 0 .3em;color:var(--azul-osc);font-size:1.4em}
-.orden{font-family:ui-monospace,"DejaVu Sans Mono",Consolas,monospace;font-size:2.1em;font-weight:700;background:#eef2f8;border-radius:.25em;padding:.25em .4em;overflow-wrap:anywhere;color:#000}
+.orden{font-family:ui-monospace,"DejaVu Sans Mono",Consolas,monospace;font-size:1.8em;font-weight:700;background:#eef2f8;border-radius:.25em;padding:.25em .4em;overflow-wrap:anywhere;color:#000}
 .grande{font-size:2.3em;font-weight:700}
 .dato{display:grid;grid-template-columns:auto 1fr;gap:.15em 1em;align-items:baseline}
 .dato dt{color:var(--suave);font-size:1.2em}
@@ -28,9 +28,12 @@ h2{margin:.1em 0 .3em;color:var(--azul-osc);font-size:1.4em}
 <main>
   <section id="s-registro"><h2>Alta de las máquinas virtuales</h2>
     <div id="registro-abierto">
-      <p>En cada máquina virtual Linux, en una terminal:</p>
+      <p><b>Linux</b>, en una terminal:</p>
       <div class="orden" id="orden"></div>
-      <p class="suave">Con <code>curl</code>: <span id="orden-curl"></span> · Al terminar, cierra la terminal y abre otra.</p>
+      <p class="suave">Con <code>curl</code>: <span id="orden-curl"></span></p>
+      <p><b>Windows</b>, en PowerShell como administrador:</p>
+      <div class="orden" id="orden-win"></div>
+      <p class="suave">Al terminar, cierra la terminal (o PowerShell) y abre otra.</p>
     </div>
     <div id="registro-cerrado" class="cerrado oculto">El registro de máquinas está cerrado.</div>
   </section>

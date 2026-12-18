@@ -86,9 +86,12 @@ o vuelve a ejecutar el instalador.
    - poner la tarjeta de red de las VM en **adaptador puente** sobre la tarjeta de red **por cable**: todas las
      máquinas en la misma red que tu PC. En un portátil, nunca sobre la wifi (si no tiene toma de red, con un
      adaptador USB-Ethernet). En NAT no funciona;
-   - ejecutar en **cada VM** la orden de alta: `wget -qO- http://IP-DEL-PROFESOR:8782/alta | sudo bash`
-     (Ubuntu Desktop no trae `curl`; si lo tiene, vale `curl -s http://IP-DEL-PROFESOR:8782/alta | sudo bash`);
-   - **cerrar la terminal y abrir otra**: desde ese momento las terminales quedan grabadas;
+   - ejecutar en **cada VM** la orden de alta:
+     - Linux: `wget -qO- http://IP-DEL-PROFESOR:8782/alta | sudo bash` (Ubuntu Desktop no trae `curl`; si lo
+       tiene, vale `curl -s http://IP-DEL-PROFESOR:8782/alta | sudo bash`);
+     - Windows (Windows Server o cliente), en **PowerShell como administrador**:
+       `irm http://IP-DEL-PROFESOR:8782/alta.ps1 | iex` (véase «Máquinas virtuales Windows», más abajo);
+   - **cerrar la terminal (o PowerShell) y abrir otra**: desde ese momento las terminales quedan grabadas;
    - no dejar sus propios servicios DHCP en la interfaz puente, para no chocar con el router del centro.
 
    El alta pide el puesto, el primer apellido, el nombre y si la VM es el servidor (`srv`) o el cliente (`cli`).
@@ -98,6 +101,24 @@ o vuelve a ejecutar el instalador.
    - Sauron rechaza el alta si la IP que dice tener la VM no es la IP desde la que llega (está detrás de un NAT) o
      si ya la tiene otra máquina encendida (un clon). El alumno ve el motivo y qué hacer.
    - Nada más darse de alta, cada máquina se recoge una vez: si falla, lo ves al momento en el panel.
+
+### Máquinas virtuales Windows
+
+En un mismo examen puede haber VM Linux y Windows (por ejemplo, un servidor Windows Server y un cliente Linux).
+El alta de Windows, en PowerShell como administrador:
+- Activa el servidor **OpenSSH**. Si la VM no lo trae (Windows Server 2016, o sin Windows Update), lo descarga
+  de tu PC y, si no lo tienes, de internet (GitHub). Para aulas sin internet: **Ayuda > Ayuda y configuración >
+  Descargar OpenSSH para Windows**, antes del examen.
+- **No crea usuarios** (en un controlador de dominio sería un usuario más en el AD del examen): pone tu clave
+  para la cuenta de administrador con la que se hace el alta. Si el alumno cambia su contraseña, no afecta.
+- Abre el puerto 22 en el Firewall de Windows y deja una tarea programada que avisa cada minuto.
+- Graba las **sesiones de PowerShell** (transcripción por directiva) en `C:\ProgramData\Sauron\transcripciones`.
+  Las ventanas de `cmd.exe` no se graban. Cada recogida de Sauron deja también ahí su propia transcripción.
+
+La recogida trae las transcripciones, los historiales de PSReadLine, lo cambiado desde el inicio en `C:\Users`
+(sin AppData\Local), `C:\inetpub`, `C:\Windows\System32\dns`, `drivers\etc` y SYSVOL, y la salida de las
+órdenes: red, servicios, roles, usuarios, procesos, recursos compartidos, eventos y, si están instalados, Active
+Directory, GPO, DNS, DHCP e IIS. Las rutas se guardan como `actual/C/Users/...`.
    Si la VM ya tiene un usuario `user`, se reutiliza: se le añaden la clave del profesor y sudo sin contraseña.
 5. Para entregar ficheros desde el ordenador del puesto, el alumno lo registra en `http://IP-DEL-PROFESOR:8782`.
 
@@ -148,8 +169,9 @@ En **Exámenes**, «Borrar» elimina del todo un examen que no esté abierto: ev
 dejar copia. Hay que escribir su nombre para confirmarlo. Guarda los exámenes reales (o su ZIP) hasta que pase el
 plazo de reclamaciones.
 
-Cada VM conserva la configuración del alta. Para quitarla: `sudo sauron-baja` en la VM. Las grabaciones
-siguen en `/var/log/sauron`.
+Cada VM conserva la configuración del alta. Para quitarla: `sudo sauron-baja` en Linux (las grabaciones
+siguen en `/var/log/sauron`) y `& "$env:ProgramData\Sauron\sauron-baja.ps1"` en PowerShell como
+administrador en Windows (OpenSSH se queda instalado, sin la clave del profesor).
 
 ## 5. Dónde queda cada cosa
 
@@ -200,6 +222,11 @@ Se editan en **Perfiles de recogida**:
 [ordenes]           nombre = orden   (como root, 30 s como máximo; $SAURON_DESDE = inicio del examen
                     en la hora local de la VM, $SAURON_DESDE_EPOCH = el mismo instante en segundos)
 [ordenes srv]       y [ordenes cli]
+
+[ficheros windows]  lo mismo para las VM Windows: [ficheros windows], [cambiados windows],
+[ordenes windows]   [excluir windows] y [ordenes windows] (y con srv o cli detrás). Rutas de Windows;
+                    órdenes de PowerShell ($SAURON_DESDE = inicio del examen). Sin [ordenes windows] se usan
+                    las de serie (red, servicios, roles, usuarios, AD, GPO, DNS, DHCP, IIS...)
 ```
 
 ## 7. Configuración
