@@ -1,6 +1,6 @@
 # Sauron — manual de usuario
 
-Manual de la versión 1.10.
+Manual de la versión 1.40.
 
 Sauron recoge las evidencias de un examen práctico desde el PC del profesor, sin que el alumnado suba ZIP:
 - las máquinas virtuales se dan de alta una vez;
@@ -9,9 +9,13 @@ Sauron recoge las evidencias de un examen práctico desde el PC del profesor, si
 
 Además ofrece un buzón Samba para entregar ficheros (solo con Sauron en Linux).
 
-Esta versión funciona en el modo **red del instituto**: las VM, en adaptador puente, reciben IP del router
-del centro. Se vigilan VM Linux (Debian/Ubuntu); el ordenador del puesto puede ser Windows o Linux. Sauron
-funciona en el PC del profesor con **Linux o Windows**.
+Sauron funciona en dos modos de red:
+- **red del instituto**: las VM, en adaptador puente, reciben IP del router del centro;
+- **red aislada** (solo con Sauron en Linux): desconectas del switch del aula el cable de subida y tu PC da IP
+  al aula y decide si el alumnado sale a internet (véase «Red aislada del aula», más abajo).
+
+Se vigilan VM Linux (Debian/Ubuntu) y Windows (Windows Server o cliente); el ordenador del puesto puede ser
+Windows o Linux. Sauron funciona en el PC del profesor con **Linux o Windows**.
 
 ## 1. Instalar y preparar el PC (una sola vez)
 
@@ -49,6 +53,10 @@ sudo ./preparar_pc.sh
   esté abierto. Para cambiarla, vuelve a ejecutar el script.
 - Configura el recurso `ENTREGAS`.
 - Abre en el cortafuegos (ufw) los puertos 445 (Samba) y 8782 (registro), solo para redes privadas.
+- Prepara la **red aislada**: instala dnsmasq si falta, el ayudante `/usr/local/lib/sauron/red_aislada` (de
+  root) y una regla de sudo para que Sauron lo use sin pedirte la contraseña. La regla vale solo para ese
+  programa, que comprueba todo lo que recibe. Tras actualizar Sauron, si el panel lo pide:
+  `sudo ./preparar_pc.sh --red` (solo esta parte).
 - Para deshacerlo: `sudo ./preparar_pc.sh --quitar`.
 
 **Windows.** Clic derecho en `Preparar_PC_Windows.bat` (carpeta de Sauron) > **Ejecutar como administrador**:
@@ -125,6 +133,35 @@ Directory, GPO, DNS, DHCP e IIS. Las rutas se guardan como `actual/C/Users/...`.
 En **Puestos y máquinas** se ven las altas agrupadas por puesto. Pulsa el nombre de un alumno para corregirlo:
 sus evidencias se mueven a la carpeta nueva. Si el alumno de un puesto no coincide con el de una máquina,
 aparece la etiqueta «dice …».
+
+### Red aislada del aula
+
+Para exámenes sin la red del centro (por ejemplo, para que no haya internet, o en un examen de DHCP). Tu PC
+da IP (DHCP) a las VM y a los PC del aula por su tarjeta de cable, y tú decides si salen a internet. Tu PC
+sigue saliendo a internet por la wifi (o el móvil) o por una segunda tarjeta de cable (USB-Ethernet). No hay
+que activar a mano ningún perfil de red: Sauron pone la IP en la tarjeta de cable sin tocar tu salida a internet
+y, al parar, la deja como estaba.
+
+1. Conecta tu tarjeta de cable al switch del aula y **desconecta del switch el cable de subida** (el que va a
+   la red del centro).
+2. En el panel del examen, **Red aislada del aula**: elige la tarjeta de cable y la red (por defecto
+   `10.99.0.0/16`; que no choque con las de las prácticas), marca la casilla del cable y pulsa
+   **Arrancar el DHCP**.
+   - No arranca si la tarjeta ya tiene IP o si responde otro servidor DHCP: sería la red del centro.
+3. Las VM (en adaptador puente) y los PC del aula reciben IP. La orden de alta pasa a usar la IP de tu PC en
+   esa red (`10.99.0.1`). Cada VM dada de alta conserva su IP aunque se reinicie: deja de haber cambios de IP.
+4. **Internet para el alumnado**: **No**, **Solo los dominios permitidos** (por defecto `educa.madrid.org`,
+   con sus subdominios: el aula virtual; añade otros separados por comas) o **Sí**. Los equipos pueden tardar
+   hasta un minuto en notar el cambio.
+5. La tabla muestra qué equipos han pedido IP y si están dados de alta en el examen.
+
+Sauron comprueba cada 30 s si hay otro servidor DHCP en la red del aula:
+- si es la VM de un alumno dada de alta (se le ha quedado su DHCP en la interfaz puente), avisa de quién es;
+- si es desconocido (por ejemplo, alguien ha conectado el cable de subida), **para tu DHCP** y muestra una
+  alarma, para no dar IP en la red del centro.
+
+Al terminar, pulsa **Parar el DHCP** y vuelve a conectar el cable de subida. Al cerrar Sauron, la red aislada se
+para sola.
 
 ## 3. Durante el examen
 
@@ -253,6 +290,8 @@ La clave SSH del profesor está en `DATOS/claves/`. Se crea al arrancar Sauron p
 - El registro solo escucha con un examen abierto y sin terminar. Solo sirve la página y el script de alta y
   recibe altas (con el registro abierto) y avisos autenticados con el token de cada VM. Nunca devuelve datos de
   otros alumnos.
+- Red aislada: desde el aula solo se llega a tu PC por DHCP, DNS, el puerto de registro y Samba; el resto se
+  bloquea. El DHCP no arranca si hay otro en la red y se para si aparece uno desconocido.
 - Cada versión pasa `python3 pruebas/prueba_seguridad.py`.
 - Las capturas de pantalla no están implementadas. Nunca deben usarse en portátiles propios del alumnado.
 

@@ -33,6 +33,7 @@ import motor as M
 from buzon import Buzon
 from motor import BASE, CERROJO, VERSION, ErrorSauron, Motor
 from recogida import Recolector, comprueba_perfil
+from red import Red
 
 MAX_CUERPO = 256 * 1024
 
@@ -283,6 +284,14 @@ class Panel(Base):
                 return A.descargar_openssh(mo.datos)
             except RuntimeError as e:
                 raise ErrorSauron(str(e))
+        elif ruta == "/api/red/arrancar":
+            return app.red.arrancar(d.get("interfaz", ""), d.get("red", ""), bool(d.get("cable_desconectado")))
+        elif ruta == "/api/red/parar":
+            return app.red.parar("Red aislada parada desde el panel")
+        elif ruta == "/api/red/internet":
+            return app.red.internet(d.get("modo", ""), d.get("dominios", ""))
+        elif ruta == "/api/red/sondear":
+            return app.red.sondea()
         elif ruta == "/api/salir":
             threading.Timer(0.5, app.apagar).start()
         else:
@@ -420,6 +429,7 @@ button{{font:inherit;font-weight:600;background:#1f4e9c;color:#fff;border:0;bord
             raise ErrorSauron("No hay ningún examen abierto")
         if ruta == "/api/alta":
             m = mo.alta(d, ip)
+            threading.Thread(target=self.app.red.actualiza_reservas, daemon=True).start()
             if self._examen().info.get("recogida_activa"):
                 # Primera recogida en cuanto el script de alta termina: comprueba ya el acceso del profesor
                 threading.Timer(ESPERA_PRIMERA_RECOGIDA, self.app.recolector.lanza, [m["id"], "alta"]).start()
@@ -444,6 +454,7 @@ class App:
         self.token = heredado if len(heredado) >= 32 else secrets.token_urlsafe(24)
         self.recolector = Recolector(self.motor)
         self.buzon = Buzon(self.motor)
+        self.red = Red(self.motor, self.motor.config["puerto_registro"])
         self.registro = None
         self.error_registro = ""
         self.panel = None
@@ -500,7 +511,7 @@ class App:
             "registro_escuchando": bool(self.registro), "error_registro": self.error_registro,
             "buzon": self.buzon.estado(), "clave_publica": mo.clave_publica(),
             "datos": str(mo.datos), "aviso_red": AVISO_RED, "examen": None,
-            "openssh_windows": openssh_windows(mo.datos),
+            "openssh_windows": openssh_windows(mo.datos), "red": self.red.estado(),
         }
         if ex:
             maquinas = []
@@ -593,6 +604,7 @@ class App:
 
     def apagar(self):
         self.buzon.abre(False)
+        self.red.cerrar()
         self.recolector.parar.set()
         if self.registro:
             self.registro.shutdown()
@@ -722,6 +734,7 @@ def main():
         A.PENDIENTE.clear()
     finally:
         app.buzon.abre(False)
+        app.red.cerrar()
         app.panel.server_close()
         sesion.unlink(missing_ok=True)
     if A.PENDIENTE:  # «Actualizar»: con el servidor apagado, se instala la versión descargada

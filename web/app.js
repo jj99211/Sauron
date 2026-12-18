@@ -57,6 +57,42 @@ const ESTADOS_SSH = {
   "sin-acceso": ["mal", "sin acceso"], "sin-sudo": ["mal", "sin sudo"], "lenta": ["med", "cortada"], "error": ["mal", "error"],
 };
 
+function pintaRed() {
+  const R = E.red;
+  if (!R || R.instalacion === "windows") { $("#p-red").classList.add("oculto"); return; }
+  $("#p-red").classList.remove("oculto");
+  $("#red-etiq").className = "etiq " + (R.activa ? "ok" : "");
+  $("#red-etiq").textContent = R.activa ? "DHCP en marcha" : "apagada";
+  $("#red-alarma").innerHTML = (R.alarma ? `<div class="msg error">${esc(R.alarma)}</div>` : "") +
+    R.intrusos.map((o) => `<div class="msg aviso">Hay un servidor DHCP en la VM del ${esc(o.quien)} (ofrece ${esc(o.ip_ofrecida)}): tiene que quitarlo de la interfaz puente.</div>`).join("");
+  const inst = {falta: "Para usar la red aislada, prepara este PC una vez: <code>sudo ./preparar_pc.sh</code> en la carpeta de Sauron.",
+    desactualizado: "El ayudante de la red aislada es de otra versión de Sauron: vuelve a ejecutar <code>sudo ./preparar_pc.sh</code>."}[R.instalacion];
+  $("#red-instalar").innerHTML = inst || "";
+  $("#red-instalar").classList.toggle("oculto", !inst);
+  $("#f-red").classList.toggle("oculto", R.activa || R.instalacion !== "ok");
+  $("#red-activa").classList.toggle("oculto", !R.activa);
+  if (!R.activa) {
+    const sel = $("#red-if");
+    if (document.activeElement !== sel) {
+      const v = sel.value || R.config.interfaz;
+      sel.innerHTML = R.interfaces.map((i) => `<option value="${esc(i.nombre)}">${esc(i.nombre)}${i.cable ? "" : " (sin cable)"}` +
+        `${i.ips.length ? " · IP " + esc(i.ips.join(", ")) : ""}${i.salida ? " · tu salida a internet" : ""}</option>`).join("") ||
+        `<option value="">no hay tarjetas de cable</option>`;
+      if ([...sel.options].some((o) => o.value === v)) sel.value = v;
+    }
+    if (!$("#red-red").value) $("#red-red").value = R.config.red;
+    return;
+  }
+  $("#red-datos").innerHTML = `DHCP en <b>${esc(R.interfaz)}</b>, red <b>${esc(R.red)}</b>. Este PC es <b>${esc(R.ip_pc)}</b> (puerta de enlace y DNS del aula). En marcha desde las ${esc((R.desde || "").slice(11))}.`;
+  document.querySelectorAll("[data-internet]").forEach((b) => b.classList.toggle("sec", b.dataset.internet !== R.internet));
+  const d = $("#red-dominios");
+  if (document.activeElement !== d && !d.dataset.editado) d.value = R.dominios && R.dominios.length ? R.dominios.join(", ") : R.config.dominios;
+  $("#t-concesiones tbody").innerHTML = R.concesiones.map((c) => `<tr><td class="mono">${esc(c.ip)}</td><td class="mono">${esc(c.mac)}</td>` +
+    `<td>${esc(c.nombre)}</td><td>${c.alta ? esc(c.alta) : '<span class="suave">sin alta</span>'}</td></tr>`).join("") ||
+    `<tr><td colspan="4" class="suave">Todavía ningún equipo ha pedido IP.</td></tr>`;
+  $("#red-sondeo").textContent = R.ultimo_sondeo ? `Última comprobación: ${R.ultimo_sondeo.slice(11)}` : "";
+}
+
 function pinta() {
   $("#version").textContent = "v" + E.version;
   $("#pie-version").textContent = E.version;
@@ -97,7 +133,12 @@ function pinta() {
 
   // Alta
   const ips = E.ips.map((x) => x.ip);
+  if (E.red && E.red.activa && ips.includes(E.red.ip_pc) && ipAnuncio !== E.red.ip_pc) {
+    ipAnuncio = E.red.ip_pc;  // con la red aislada, el alumnado solo llega a este PC por esa IP
+    localStorage.setItem("sauron-ip", ipAnuncio);
+  }
   if (!ips.includes(ipAnuncio)) ipAnuncio = ips[0] || "IP-DEL-PROFESOR";
+  pintaRed();
   const sel = $("#ip-anuncio");
   if (document.activeElement !== sel) {
     sel.innerHTML = E.ips.map((x) => `<option value="${esc(x.ip)}">${esc(x.ip)} (${esc(x.interfaz)})</option>`).join("") || "<option>sin red</option>";
@@ -483,3 +524,28 @@ vista();
 refrescar();
 compruebaVersion();
 setInterval(() => { if (!$("#dlg").open && $("#actualizando").classList.contains("oculto")) refrescar(); }, 3000);
+
+// ---------------------------------------------------------------- red aislada
+$("#f-red").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  accion("api/red/arrancar", {interfaz: $("#red-if").value, red: $("#red-red").value, cable_desconectado: $("#red-cable").checked},
+    "Comprobando que no hay otro servidor DHCP y arrancando…").then((r) => { if (r) { $("#red-cable").checked = false; mensaje("Red aislada en marcha"); } });
+});
+document.querySelectorAll("[data-internet]").forEach((b) => b.addEventListener("click", () => {
+  const datos = {modo: b.dataset.internet, dominios: $("#red-dominios").value};
+  accion("api/red/internet", datos, "Aplicando…").then((r) => { if (r) delete $("#red-dominios").dataset.editado; });
+}));
+$("#red-dominios").addEventListener("input", (e) => { e.target.dataset.editado = "1"; });
+$("#red-aplicar").addEventListener("click", () => {
+  accion("api/red/internet", {modo: "dominios", dominios: $("#red-dominios").value}, "Aplicando…")
+    .then((r) => { if (r) { delete $("#red-dominios").dataset.editado; mensaje("Internet: solo los dominios permitidos"); } });
+});
+$("#red-sondear").addEventListener("click", async () => {
+  const r = await accion("api/red/sondear", {}, "Buscando otros servidores DHCP…");
+  if (r) mensaje(r.otros.length ? `Hay ${r.otros.length} servidor(es) DHCP más en la red: mira los avisos` : "No hay ningún otro servidor DHCP en la red del aula", r.otros.length ? "aviso" : "ok");
+});
+$("#red-parar").addEventListener("click", async () => {
+  if (await dialogo("Parar el DHCP", "<p>Los equipos del aula dejarán de recibir IP de este PC y pierden internet. Las IP ya dadas les duran unas horas. Para volver a la red del centro, conecta después el cable de subida del switch.</p>")) {
+    accion("api/red/parar", {});
+  }
+});

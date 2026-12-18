@@ -205,6 +205,37 @@ def main():
         ok("'" not in R.ORDEN_WIN.split('"', 2)[0] and R.ORDEN_WIN.count('"') == 2,
            "la orden remota de Windows va entre comillas dobles (cmd.exe)")
 
+        print("Red aislada")
+        ok(peticion(PANEL, "POST", "/api/red/arrancar", "{}", H)[0] == 401, "sin cookie, arrancar la red: 401")
+        ok(peticion(PANEL, "POST", "/api/red/internet", '{"modo":"si"}', H)[0] == 401, "sin cookie, internet: 401")
+        ok(all(peticion(REGISTRO, "POST", r, "{}", host=ip_red)[0] in (400, 404)
+               for r in ("/api/red/arrancar", "/api/red/parar", "/api/red/internet")), "el registro no da la API de red")
+        st, txt, _ = peticion(PANEL, "POST", "/api/red/arrancar", json.dumps({"interfaz": "eth0", "red": "10.99.0.0/16"}), C)
+        ok(st == 400 and "desconecta" in txt, "sin marcar «cable desconectado» no se arranca el DHCP")
+        st, txt, _ = peticion(PANEL, "GET", "/api/estado", cabeceras=C)
+        ok(st == 200 and "red" in json.loads(txt), "el estado trae la red aislada")
+        ayudante = [sys.executable, "-I", str(RAIZ / "ayudante" / "red_aislada.py")]
+        sal = subprocess.run(ayudante + ["version"], capture_output=True, text=True).stdout
+        ok('"version"' in sal, "el ayudante responde a «version»")
+        sal = subprocess.run(ayudante + ["arrancar", "x;rm", "10.99.0.0/16", "8784"], capture_output=True, text=True)
+        ok(sal.returncode != 0 and '"error"' in sal.stdout, "el ayudante sin root no hace nada")
+        sys.path.insert(0, str(RAIZ / "ayudante"))
+        import red_aislada as RA
+        for malo in ("x;rm", "../etc", "lo", "a" * 16, ""):
+            try:
+                RA.valida_interfaz(malo)
+                ok(False, f"interfaz {malo!r} aceptada")
+            except RA.Error:
+                pass
+        ok(True, "el ayudante rechaza nombres de interfaz raros")
+        for malo in ("8.8.0.0/16", "10.0.0.0/8", "10.99.0.1/16", "192.168.1.0/25", "texto"):
+            try:
+                RA.valida_red(malo)
+                ok(False, f"red {malo!r} aceptada")
+            except RA.Error:
+                pass
+        ok(RA.valida_red("10.99.0.0/16").prefixlen == 16, "el ayudante solo admite redes privadas de /16 a /24")
+
         print("Buzón")
         sys.path.insert(0, str(RAIZ))
         import buzon as B

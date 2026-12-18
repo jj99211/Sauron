@@ -24,6 +24,8 @@ evidencias del alumnado sin que nadie tenga que subir nada. Sus funciones princi
 - **Finalizar por puesto**: recogida final del alumno que termina; deja de vigilarse sin dar errores.
 - **Vista proyector**: una página en letra grande con la orden de alta y los datos del buzón para el alumnado.
 - **Buzón de entregas Samba**: cada equipo solo ve su carpeta y los nombres de los ficheros se normalizan.
+- **Red aislada** (Linux): sin la red del centro, el PC del profesor da IP al aula y decide si hay internet
+  (no, solo el aula virtual u otros dominios, o sí); se para solo si aparece otro servidor DHCP.
 - **Seguro por diseño**: el panel solo se abre en el PC del profesor y el alumnado no ve datos de otros.
 - Funciona en el PC del profesor con Linux o Windows, se instala con un clic y se actualiza desde el panel.
 

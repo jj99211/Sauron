@@ -42,6 +42,28 @@
       <div id="aviso-registro"></div>
     </div>
 
+    <div class="panel oculto" id="p-red">
+      <h2>Red aislada del aula <span class="etiq" id="red-etiq"></span></h2>
+      <div id="red-alarma"></div>
+      <p class="suave">Solo para exámenes sin la red del centro: este PC da IP (DHCP) al aula por su tarjeta de cable y decide si el alumnado sale a internet. Tu PC sigue saliendo por la wifi (o por otra tarjeta). Con la red del centro, déjala apagada.</p>
+      <div id="red-instalar" class="msg aviso oculto"></div>
+      <form id="f-red" class="rejilla oculto">
+        <div><label for="red-if">Tarjeta de cable que va al switch del aula</label><select id="red-if"></select></div>
+        <div><label for="red-red">Red del aula (que no choque con las de las prácticas)</label><input id="red-red" placeholder="10.99.0.0/16"></div>
+        <div style="grid-column:1/-1"><label><input type="checkbox" id="red-cable" style="width:auto"> He desconectado del switch del aula el cable que va a la red del centro</label></div>
+        <div><button>Arrancar el DHCP</button></div>
+      </form>
+      <div id="red-activa" class="oculto">
+        <p id="red-datos"></p>
+        <p><b>Internet para el alumnado:</b> <button class="mini" type="button" data-internet="no">No</button> <button class="mini" type="button" data-internet="dominios">Solo los dominios permitidos</button> <button class="mini" type="button" data-internet="si">Sí</button></p>
+        <div class="rejilla"><div style="grid-column:1/-1"><label for="red-dominios">Dominios permitidos, separados por comas (incluyen sus subdominios: <code>educa.madrid.org</code> deja entrar en el aula virtual)</label>
+          <div style="display:flex;gap:.5rem"><input id="red-dominios"><button class="mini sec" id="red-aplicar" type="button">Aplicar</button></div></div></div>
+        <p class="suave">Al cambiar de opción, los equipos pueden tardar hasta un minuto en notarlo.</p>
+        <div class="tabla"><table id="t-concesiones"><thead><tr><th>IP</th><th>MAC</th><th>Nombre</th><th>Alta en el examen</th></tr></thead><tbody></tbody></table></div>
+        <p><button class="mini sec" id="red-sondear" type="button">Comprobar ahora si hay otro DHCP</button> <button class="mini peligro" id="red-parar" type="button">Parar el DHCP</button> <span class="suave" id="red-sondeo"></span></p>
+      </div>
+    </div>
+
     <div class="panel" id="p-alta">
       <h2>Alta del alumnado <a class="boton mini sec" href="proyector" target="_blank" rel="noopener" title="Solo la orden de alta y el buzón, en letra grande: para proyectarla al alumnado">Vista proyector</a></h2>
       <p class="msg aviso" id="aviso-red"></p>

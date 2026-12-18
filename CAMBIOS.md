@@ -1,5 +1,18 @@
 # Cambios de Sauron
 
+## 1.40 (18/12/2026)
+
+- **Red aislada del aula** (Sauron en Linux): con el cable de subida del switch desconectado, el PC del profesor
+  da IP (DHCP) al aula por su tarjeta de cable y decide si el alumnado sale a internet: no, solo los dominios
+  permitidos (por defecto el aula virtual de EducaMadrid) o sí.
+  - No arranca si la tarjeta ya tiene IP o si responde otro servidor DHCP. Mientras está en marcha comprueba la
+    red cada 30 s: si aparece un DHCP desconocido, se para; si es el de una VM dada de alta, avisa de quién es.
+  - Cada VM dada de alta conserva su IP. La tabla muestra qué equipos han pedido IP y si tienen alta.
+  - Desde el aula solo se llega al PC del profesor por DHCP, DNS, el registro y Samba.
+  - Sin perfiles de red a mano: Sauron pone la IP en la tarjeta de cable sin tocar la salida a internet del
+    profesor y al parar la deja como estaba. Al cerrar Sauron, la red se para.
+  - `sudo ./preparar_pc.sh` (o `--red`) instala el ayudante con permisos de root y su regla de sudo.
+
 ## 1.30 (18/12/2026)
 
 - **Máquinas virtuales Windows** (Windows Server o cliente), solas o mezcladas con Linux en el mismo examen:

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Sauron - preparacion del PC del profesor (una sola vez, con sudo):
-#   sudo ./preparar_pc.sh            prepara el buzon Samba y el cortafuegos
+#   sudo ./preparar_pc.sh            prepara el buzon Samba, el cortafuegos y la red aislada
+#   sudo ./preparar_pc.sh --red      solo la red aislada (p. ej. tras actualizar Sauron)
 #   sudo ./preparar_pc.sh --quitar   lo deshace (no borra las entregas ya recogidas)
 #
 # - Instala Samba si falta.
@@ -8,6 +9,8 @@
 # - Define el recurso ENTREGAS: cada equipo entra en una carpeta con su IP y no ve las de los
 #   demas; solo deja entrar mientras Sauron tiene el buzon abierto.
 # - Abre en ufw (si esta activo) los puertos de registro y de Samba, solo para redes privadas.
+# - Red aislada: instala el ayudante (/usr/local/lib/sauron/red_aislada, de root) y una regla de sudo
+#   para que Sauron lo ejecute sin contrasena. Solo ese programa; comprueba todo lo que recibe.
 set -eu
 cd "$(dirname "$0")"
 DIR_SAURON=$(pwd)
@@ -28,6 +31,28 @@ PREEXEC=/usr/local/lib/sauron/buzon_preexec
 PUERTO_REGISTRO=$(sed -n 's/^puerto_registro *= *//p' DATOS/configuracion.ini 2>/dev/null | head -1)
 PUERTO_REGISTRO=${PUERTO_REGISTRO:-8782}
 REDES="10.0.0.0/8 172.16.0.0/12 192.168.0.0/16"
+AYUDANTE=/usr/local/lib/sauron/red_aislada
+SUDOERS=/etc/sudoers.d/sauron-red
+
+preparar_red() {
+    echo "-> Red aislada: ayudante y regla de sudo"
+    command -v dnsmasq >/dev/null || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq dnsmasq-base; }
+    command -v nft >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nftables
+    install -D -o root -g root -m 755 "$DIR_SAURON/ayudante/red_aislada.py" "$AYUDANTE"
+    echo "$PROFESOR ALL=(root) NOPASSWD: $AYUDANTE" > "$SUDOERS.tmp"
+    chmod 440 "$SUDOERS.tmp"
+    if visudo -cf "$SUDOERS.tmp" >/dev/null; then
+        mv "$SUDOERS.tmp" "$SUDOERS"
+    else
+        rm -f "$SUDOERS.tmp"; echo "ERROR: la regla de sudo no es valida"; exit 1
+    fi
+}
+
+if [ "${1:-}" = "--red" ]; then
+    preparar_red
+    echo "Listo: la red aislada ya se puede usar desde el panel."
+    exit 0
+fi
 
 if [ "${1:-}" = "--quitar" ]; then
     sed -i '/^# Sauron: buzon de entregas$/d; \#include = /etc/samba/sauron.conf#d' /etc/samba/smb.conf
@@ -40,7 +65,9 @@ if [ "${1:-}" = "--quitar" ]; then
         done
     fi
     rm -f "$BUZON/.abierto"
-    echo "Buzon y reglas del cortafuegos quitados. El usuario Samba 'entregas' se conserva"
+    [ -x "$AYUDANTE" ] && "$AYUDANTE" parar >/dev/null 2>&1 || true
+    rm -f "$AYUDANTE" "$SUDOERS"
+    echo "Buzon, red aislada y reglas del cortafuegos quitados. El usuario Samba 'entregas' se conserva"
     echo "(para borrarlo: sudo smbpasswd -x entregas; sudo userdel entregas)."
     exit 0
 fi
@@ -126,7 +153,10 @@ if command -v ufw >/dev/null && ufw status | grep -q 'Status: active'; then
     done
 fi
 
-# 6. Datos para Sauron (la contrasena se muestra al alumnado en la pagina de alta)
+# 6. Red aislada
+preparar_red
+
+# 7. Datos para Sauron (la contrasena se muestra al alumnado en la pagina de alta)
 mkdir -p "$DIR_SAURON/DATOS"
 INI="$DIR_SAURON/DATOS/buzon.ini"
 if [ -n "$CLAVE" ] || [ ! -f "$INI" ]; then
