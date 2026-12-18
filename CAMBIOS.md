@@ -1,5 +1,24 @@
 # Cambios de Sauron
 
+## 1.20 (18/12/2026)
+
+- **Vista proyector**: botón en «Alta del alumnado». Página para proyectar al alumnado, en letra grande, con solo
+  la orden de alta, el aviso de red y los datos del buzón (carpeta, usuario y contraseña, solo con el buzón
+  abierto). Sin alumnos, máquinas ni eventos; se actualiza sola. Solo se abre en el PC del profesor.
+- **Finalizar un puesto o una máquina** sin esperar a que termine el examen: última recogida y, si sale bien, la
+  máquina queda «finalizada» (no se recoge más, no cuenta como fallo y la recogida final se la salta). Si la
+  recogida falla, no se finaliza y se avisa. Opción de finalizar sin recogida y «Reanudar» para deshacerlo.
+- La **recogida periódica se activa al crear el examen**, y cada máquina se recoge en cuanto se da de alta (así
+  se ve al momento si el profesor no puede entrar en ella).
+- **Comprobaciones de red en el alta**:
+  - El script de alta avisa, antes de preguntar nada, si la VM no está en la misma red que el profesor (NAT o
+    wifi) y no sigue salvo que se le diga.
+  - Sauron rechaza el alta si la VM está detrás de un NAT (dice una IP y llega desde otra) o si su IP ya la usa
+    otra máquina encendida, con el motivo y qué hacer.
+  - Una VM ya dada de alta que avisa desde otra IP sale marcada «NAT u otra red» y se anota en Eventos.
+- Aviso de red (adaptador puente sobre la tarjeta por cable, nunca la wifi ni NAT) en el panel, en la página de
+  alta, en la vista proyector y en el script de alta.
+
 ## 1.10 (18/12/2026)
 
 - **Sauron funciona también en Windows** (el PC del profesor). El mismo ZIP sirve para Linux y Windows:

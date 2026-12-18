@@ -78,14 +78,26 @@ o vuelve a ejecutar el instalador.
 2. **Nuevo examen**: pon el nombre y elige el perfil de recogida de ese examen (véase el apartado 6). Si el grupo ya se
    dio de alta en otro examen, puedes copiar sus altas.
 3. El panel muestra la orden de alta con la IP de tu PC. Si tiene varias IP, elige la de la red del aula.
+   - **Vista proyector** (botón junto a «Alta del alumnado»): abre en otra pestaña una página para proyectar, en
+     letra grande, con solo la orden de alta, el aviso de red y, con el buzón abierto, la carpeta, el usuario y la
+     contraseña de entregas. No muestra alumnos, máquinas ni eventos, y se actualiza sola al abrir o cerrar el
+     registro o el buzón. «Pantalla completa» la pone a toda pantalla.
 4. El enunciado debe pedir al alumnado, al empezar:
-   - poner la tarjeta de red de las VM en **adaptador puente**;
+   - poner la tarjeta de red de las VM en **adaptador puente** sobre la tarjeta de red **por cable**: todas las
+     máquinas en la misma red que tu PC. En un portátil, nunca sobre la wifi (si no tiene toma de red, con un
+     adaptador USB-Ethernet). En NAT no funciona;
    - ejecutar en **cada VM** la orden de alta: `wget -qO- http://IP-DEL-PROFESOR:8782/alta | sudo bash`
      (Ubuntu Desktop no trae `curl`; si lo tiene, vale `curl -s http://IP-DEL-PROFESOR:8782/alta | sudo bash`);
    - **cerrar la terminal y abrir otra**: desde ese momento las terminales quedan grabadas;
    - no dejar sus propios servicios DHCP en la interfaz puente, para no chocar con el router del centro.
 
    El alta pide el puesto, el primer apellido, el nombre y si la VM es el servidor (`srv`) o el cliente (`cli`).
+   - Si la VM no está en la misma red que tu PC (para llegar a él pasa por un router: NAT o wifi), el script lo
+     avisa antes de preguntar nada y no sigue, salvo que el alumno responda «s» (solo si tu PC está en otra subred
+     del centro).
+   - Sauron rechaza el alta si la IP que dice tener la VM no es la IP desde la que llega (está detrás de un NAT) o
+     si ya la tiene otra máquina encendida (un clon). El alumno ve el motivo y qué hacer.
+   - Nada más darse de alta, cada máquina se recoge una vez: si falla, lo ves al momento en el panel.
    Si la VM ya tiene un usuario `user`, se reutiliza: se le añaden la clave del profesor y sudo sin contraseña.
 5. Para entregar ficheros desde el ordenador del puesto, el alumno lo registra en `http://IP-DEL-PROFESOR:8782`.
 
@@ -95,8 +107,8 @@ aparece la etiqueta «dice …».
 
 ## 3. Durante el examen
 
-- **Recogida periódica**: actívala y elige el intervalo (por defecto, 10 minutos; la recogida final al terminar
-  se trae todo lo que falte). «Recoger ahora» lanza una
+- **Recogida periódica**: se activa sola al crear el examen. Elige el intervalo (por defecto, 10 minutos; la
+  recogida final al terminar se trae todo lo que falte). «Recoger ahora» lanza una
   recogida en todas las VM; «Recoger», en una sola.
 - **Registro**: ciérralo cuando todos se hayan dado de alta. Los avisos de las VM siguen llegando.
 - **Buzón**: ábrelo cuando se pueda entregar. El alumnado entra en `\\IP-DEL-PROFESOR\ENTREGAS` (en Linux:
@@ -114,6 +126,14 @@ aparece la etiqueta «dice …».
     - *sin acceso* o *sin sudo*: hay que repetir el alta.
 - **Eventos** anota altas, cambios de IP, reinicios, fallos, entregas y avisos. Por ejemplo, avisa si un
   historial que solo debería crecer encoge: alguien lo ha recortado. La versión anterior queda guardada.
+
+- **Alumnos que terminan antes**: «Finalizar puesto» (en la fila del puesto) o «Finalizar» (en una máquina) hace
+  una última recogida y, si sale bien, la deja **finalizada**: no se recoge más, no cuenta como fallo y la
+  recogida final del examen se la salta. Después el alumno ya puede apagar. Si la recogida falla, no se finaliza y
+  se avisa; si la VM ya está apagada y su última recogida fue buena, marca «Finalizar sin recogida». «Reanudar» lo
+  deshace.
+- Una VM marcada **«NAT u otra red»** avisa desde una IP distinta de la suya: no se puede recoger hasta que se
+  ponga en adaptador puente.
 
 ## 4. Al terminar
 

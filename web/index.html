@@ -22,7 +22,7 @@
       <div><label for="c-importar">Copiar las altas de otro examen (opcional)</label><select id="c-importar"></select></div>
       <div style="align-self:end"><button>Crear y abrir el examen</button></div>
     </form>
-    <p class="suave">Al crear el examen se abre el registro de máquinas. La recogida periódica y el buzón se activan después, desde el panel del examen.</p>
+    <p class="suave">Al crear el examen se abren el registro de máquinas y la recogida periódica (cada máquina se recoge también en cuanto se da de alta). El buzón se abre después, desde el panel del examen.</p>
   </div>
 
   <div id="con-examen" class="oculto">
@@ -43,7 +43,8 @@
     </div>
 
     <div class="panel" id="p-alta">
-      <h2>Alta del alumnado</h2>
+      <h2>Alta del alumnado <a class="boton mini sec" href="proyector" target="_blank" rel="noopener" title="Solo la orden de alta y el buzón, en letra grande: para proyectarla al alumnado">Vista proyector</a></h2>
+      <p class="msg aviso" id="aviso-red"></p>
       <p>Que el alumnado abra en el navegador <b id="url-registro"></b> o ejecute en cada VM Linux (en adaptador puente):</p>
       <div class="codigo" id="orden-alta"></div>
       <p class="suave">Si la VM tiene <code>curl</code>, también vale <code>curl -s …/alta | sudo bash</code>. Ubuntu Desktop no lo trae de serie.</p>

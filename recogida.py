@@ -154,7 +154,7 @@ class Recolector:
             raise ErrorSauron("No hay ningún examen abierto")
         n = 0
         for m in list(ex.maquinas.values()):
-            if m.get("tipo") == "vm" and m.get("ip"):
+            if m.get("tipo") == "vm" and m.get("ip") and not m.get("finalizada"):
                 n += self.lanza(m["id"], motivo)
         return n
 
@@ -164,6 +164,27 @@ class Recolector:
                 return 0
             self.en_curso.add(mid)
         self.pool.submit(self._recoge_seguro, self.motor.examen, mid, motivo)
+        return 1
+
+    def finaliza(self, mid):
+        """Recogida final de una máquina; si sale bien, queda finalizada (ver recoge)."""
+        ex = self.motor.examen
+        m = ex.maquinas.get(mid) if ex else None
+        if not m or m.get("finalizada"):
+            return 0
+        with CERROJO:
+            m["finalizando"] = True
+            m.pop("finalizar_fallida", None)
+            ex.guardar()
+
+        def cuando_quede_libre():
+            fin = time.time() + int(self.motor.config["tiempo_maximo_recogida"]) + 30
+            while mid in self.en_curso and time.time() < fin:  # termina antes la recogida que esté en marcha
+                time.sleep(0.5)
+            if not self.lanza(mid, "finalizar"):
+                with CERROJO:
+                    m.pop("finalizando", None)
+        threading.Thread(target=cuando_quede_libre, daemon=True, name=f"finalizar-{mid}").start()
         return 1
 
     def espera(self, segundos):
@@ -178,6 +199,7 @@ class Recolector:
         except Exception as e:  # que un fallo no pare las demás recogidas
             m = ex.maquinas.get(mid, {})
             m["estado_ssh"], m["ultimo_error"] = "error", f"Error inesperado: {e}"
+            m.pop("finalizando", None)
             ex.evento("error", f"Recogida: error inesperado: {e}", m)
         finally:
             with CERROJO:
@@ -265,6 +287,16 @@ class Recolector:
                 w.writerow(["hora", "motivo", "resultado", "ficheros", "cambios", "bytes", "segundos", "error"])
             w.writerow([ahora(), motivo, estado, resumen["ficheros"], resumen["cambios"],
                         resumen["bytes"], duracion, error])
+        if motivo == "finalizar":
+            if ok:
+                self.motor.finaliza(m, "recogida final correcta")
+            else:
+                with CERROJO:
+                    m.pop("finalizando", None)
+                    m["finalizar_fallida"] = error
+                    ex.guardar()
+                ex.evento("aviso", f"No se ha finalizado: la recogida final ha fallado ({error})", m)
+            return
         if not ok and anterior != estado:
             ex.evento("recogida", f"Recogida fallida: {error}", m)
         elif ok and anterior not in (None, "ok"):

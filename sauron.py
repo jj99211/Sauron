@@ -132,10 +132,15 @@ class Panel(Base):
         if ruta in ("/", "/index.html"):
             pagina = (BASE / "web" / "index.html").read_text(encoding="utf-8").replace("@@VERSION@@", html.escape(VERSION))
             return self._enviar(200, pagina, "text/html; charset=utf-8")
-        if ruta in ("/app.js", "/estilo.css", "/favicon.svg", "/sauron.png"):
+        if ruta == "/proyector":
+            pagina = (BASE / "web" / "proyector.html").read_text(encoding="utf-8").replace("@@AVISO_RED@@", html.escape(AVISO_RED))
+            return self._enviar(200, pagina, "text/html; charset=utf-8")
+        if ruta in ("/app.js", "/estilo.css", "/favicon.svg", "/sauron.png", "/proyector.js"):
             return self._estatico(ruta[1:])
         if ruta == "/api/estado":
             return self._json(app.estado())
+        if ruta == "/api/proyector":
+            return self._json(app.proyector())
         if ruta == "/api/actualizacion":  # consulta Internet: puede tardar unos segundos
             return self._json(A.comprobar_actualizacion(app.motor.config, forzar="forzar" in q))
         if ruta == "/api/acerca":
@@ -219,6 +224,22 @@ class Panel(Base):
             return {"ok": True, "lanzadas": n}
         elif ruta == "/api/maquina/editar":
             mo.edita_maquina(d.get("id", ""), {k: d[k] for k in ("puesto", "papel", "ip") if k in d})
+        elif ruta == "/api/maquina/finalizar":
+            n = 0
+            for m in mo.maquinas_de(d.get("id", ""), d.get("puesto", "")):
+                if m.get("finalizada"):
+                    continue
+                if d.get("forzar"):
+                    mo.finaliza(m, "sin recogida final, a petición del profesor")
+                    n += 1
+                else:
+                    n += app.recolector.finaliza(m["id"])
+            return {"ok": True, "maquinas": n}
+        elif ruta == "/api/maquina/reanudar":
+            for m in mo.maquinas_de(d.get("id", ""), d.get("puesto", "")):
+                if m.get("finalizada") or m.get("finalizar_fallida"):
+                    m.pop("finalizar_fallida", None)
+                    mo.reanuda_maquina(m)
         elif ruta == "/api/maquina/borrar":
             mo.borra_maquina(d.get("id", ""))
         elif ruta == "/api/maquina/aceptar_clave":
@@ -326,6 +347,7 @@ class Registro(Base):
                 partes.append(mensaje)
             if ex.info.get("registro_abierto"):
                 partes.append(f"""
+<section class="aviso"><b>Antes de empezar:</b> {e(AVISO_RED)}</section>
 <section><h3>1. En cada máquina virtual Linux (servidor y cliente)</h3>
 <p>Con la tarjeta de red en <b>adaptador puente</b>, abre una terminal y copia esta orden:</p>
 <pre>wget -qO- {e(s)}/alta | sudo bash</pre>
@@ -360,7 +382,7 @@ main{{max-width:52rem;margin:0 auto;padding:1rem}}section{{background:#fff;borde
 h2{{color:#17386f}}h3{{color:#17386f;margin:.5rem 0}}pre,code{{background:#eef2f8;border-radius:4px}}pre{{padding:.7rem;font-size:1.1rem;overflow-x:auto}}
 label{{display:inline-block;margin:.3rem .8rem .3rem 0;font-weight:600}}input{{font:inherit;padding:.3rem;border:1px solid #9aa5b1;border-radius:4px}}
 button{{font:inherit;font-weight:600;background:#1f4e9c;color:#fff;border:0;border-radius:4px;padding:.45rem .9rem}}
-.ok{{background:#e6f4ec;border-left:4px solid #1b7a43;padding:.5rem .8rem}}.mal{{background:#fbe9ec;border-left:4px solid #c8102e;padding:.5rem .8rem}}</style></head>
+.ok{{background:#e6f4ec;border-left:4px solid #1b7a43;padding:.5rem .8rem}}section.aviso{{background:#fff6e0;border-left:5px solid #8a5a00;font-size:1.05rem}}.mal{{background:#fbe9ec;border-left:4px solid #c8102e;padding:.5rem .8rem}}</style></head>
 <body><header>Sauron · alta en el examen</header><main>{cuerpo}</main></body></html>"""
 
     def _responde_error(self, texto):
@@ -378,6 +400,9 @@ button{{font:inherit;font-weight:600;background:#1f4e9c;color:#fff;border:0;bord
             raise ErrorSauron("No hay ningún examen abierto")
         if ruta == "/api/alta":
             m = mo.alta(d, ip)
+            if self._examen().info.get("recogida_activa"):
+                # Primera recogida en cuanto el script de alta termina: comprueba ya el acceso del profesor
+                threading.Timer(ESPERA_PRIMERA_RECOGIDA, self.app.recolector.lanza, [m["id"], "alta"]).start()
             return self._enviar(200, f"id={m['id']}\ntoken={m['token']}\n", "text/plain; charset=utf-8")
         if ruta == "/api/aviso":
             return self._enviar(200, mo.aviso(d, ip) + "\n", "text/plain; charset=utf-8")
@@ -442,7 +467,7 @@ class App:
         ex.evento("examen", f"Examen terminado ({n} recogidas finales{'' if terminado else ', alguna sin acabar'})")
         self.sincroniza()
         fallos = [m.get("hostname", m["id"]) for m in ex.maquinas.values()
-                  if m.get("tipo") == "vm" and m.get("estado_ssh") != "ok"]
+                  if m.get("tipo") == "vm" and m.get("estado_ssh") != "ok" and not m.get("finalizada")]
         return {"ok": True, "lanzadas": n, "fallos": fallos}
 
     def estado(self):
@@ -454,7 +479,7 @@ class App:
             "ips": M.ips_locales(), "puerto_registro": int(mo.config["puerto_registro"]),
             "registro_escuchando": bool(self.registro), "error_registro": self.error_registro,
             "buzon": self.buzon.estado(), "clave_publica": mo.clave_publica(),
-            "datos": str(mo.datos), "examen": None,
+            "datos": str(mo.datos), "aviso_red": AVISO_RED, "examen": None,
         }
         if ex:
             maquinas = []
@@ -464,7 +489,8 @@ class App:
                     v = {k: m.get(k, "") for k in (
                         "id", "tipo", "puesto", "papel", "hostname", "ip", "mac", "sistema", "alta",
                         "ultimo_aviso", "reinicios", "estado_ssh", "ultima_recogida", "ultimo_cambio",
-                        "ultimo_error", "recogidas", "alumno_declarado", "carpeta", "ultima_recogida_intento")}
+                        "ultimo_error", "recogidas", "alumno_declarado", "carpeta", "ultima_recogida_intento",
+                        "finalizada", "finalizando", "finalizar_fallida", "aviso_red")}
                     v["en_linea"] = ex.en_linea(m) if m.get("tipo") == "vm" else None
                     v["segundos_aviso"] = int(ahora_s - m["ultimo_aviso_epoch"]) if m.get("ultimo_aviso_epoch") else None
                     v["recogiendo"] = m["id"] in self.recolector.en_curso
@@ -478,6 +504,21 @@ class App:
                     **{k: ex.info.get(k) for k in ("nombre", "perfil", "creado", "registro_abierto",
                                                    "recogida_activa", "buzon_abierto", "terminado")},
                 }
+        return salida
+
+    def proyector(self):
+        """Lo que se proyecta al alumnado: nada de alumnos, máquinas ni eventos."""
+        ex = self.motor.examen
+        salida = {"ips": [x["ip"] for x in M.ips_locales()], "puerto_registro": int(self.motor.config["puerto_registro"]),
+                  "examen": None}
+        if ex:
+            b = self.buzon.estado()
+            abierto = bool(ex.info.get("buzon_abierto") and b.get("abierto"))
+            salida["examen"] = {
+                "nombre": ex.info.get("nombre", ""), "terminado": bool(ex.info.get("terminado")),
+                "registro_abierto": bool(ex.info.get("registro_abierto")) and not ex.info.get("terminado"),
+                "buzon": {"abierto": abierto, **({k: b.get(k, "") for k in ("recurso", "usuario", "clave")} if abierto else {})},
+            }
         return salida
 
     def detalle_maquina(self, mid):
@@ -539,6 +580,10 @@ class App:
 
 
 ESPERA_FINAL_BUZON = 2
+ESPERA_PRIMERA_RECOGIDA = 8  # segundos tras el alta (el script aún deja el aviso y la grabación)
+AVISO_RED = ("Todas las máquinas deben estar en la misma red que el ordenador del profesor: tarjeta de red de "
+             "la máquina virtual en «Adaptador puente», sobre la tarjeta de red física por cable. En un portátil, "
+             "nunca sobre la wifi (si no tiene toma de red, usa un adaptador USB-Ethernet). En NAT no funciona.")
 
 
 def acerca():

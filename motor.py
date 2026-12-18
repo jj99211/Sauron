@@ -44,6 +44,8 @@ CONFIG_DEFECTO = {
     "buscar_actualizaciones": "si",    # al arrancar, mira en GitHub si hay una versión nueva
 }
 EN_LINEA_SEGUNDOS = 150  # sin aviso en este tiempo, la VM se da por apagada
+CONSEJO_RED = ("Pon su tarjeta de red en «Adaptador puente» sobre la tarjeta de red por cable del ordenador "
+               "(en un portátil, nunca la wifi: usa un adaptador USB-Ethernet) y repite la orden de alta.")
 
 TRADUCE = str.maketrans({"ñ": "n", "Ñ": "N", "ç": "c", "Ç": "C", "ß": "ss"})
 
@@ -502,7 +504,7 @@ class Motor:
             (carpeta / "ssh").mkdir()
             info = {"nombre": nombre, "perfil": perfil, "creado": ahora(),
                     "inicio_epoch": int(time.time()), "registro_abierto": True,
-                    "recogida_activa": False, "buzon_abierto": False, "terminado": ""}
+                    "recogida_activa": True, "buzon_abierto": False, "terminado": ""}
             escribe_json(carpeta / "examen.json", info)
             examen = Examen(carpeta)
             if importar_de:
@@ -571,7 +573,16 @@ class Motor:
         papel = (d.get("papel") or "").strip().lower()
         papel = papel if papel in ("srv", "cli") else "vm"
         apellido, nombre = normaliza_alumno(d.get("apellido", "")), normaliza_alumno(d.get("nombre", ""))
+        problema = self.problema_de_red(ip, ip_origen)
+        if problema:
+            raise ErrorSauron(problema + " " + CONSEJO_RED)
         with CERROJO:
+            otra = next((x for x in ex.maquinas.values() if x.get("ip") == ip and x.get("tipo") == "vm"
+                         and x["id"] != nombre_seguro(d.get("id", ""), "") and x.get("mac") != mac
+                         and ex.en_linea(x) and not x.get("finalizada")), None)
+            if otra:
+                raise ErrorSauron(f"La IP {ip} ya la usa otra máquina encendida ({otra.get('hostname')}, puesto "
+                                  f"{otra.get('puesto')}): dos máquinas con la misma IP. ¿Es un clon? Avisa al profesor.")
             m = ex.busca(nombre_seguro(d.get("id", ""), ""), mac)
             if m and mac and m.get("mac") and m["mac"] != mac:
                 m = None  # mismo identificador con otra MAC: es un clon, máquina nueva
@@ -585,6 +596,7 @@ class Motor:
                 ex.maquinas[mid] = m
             if not m.get("token"):  # p. ej., la VM se había registrado antes como anfitrión desde el navegador
                 m["token"] = secrets.token_urlsafe(24)
+            m.pop("aviso_red", None)
             m.update({
                 "tipo": "vm", "mac": mac, "ip": ip, "puesto": puesto, "papel": papel,
                 "hostname": nombre_seguro(d.get("hostname", ""), "")[:60],
@@ -612,6 +624,18 @@ class Motor:
         ex.evento("alta", f"{'Alta' if nueva else 'Alta repetida'} de {m['hostname']} ({papel}) "
                           f"IP {ip} MAC {mac}", m)
         return m
+
+    def problema_de_red(self, ip, ip_origen):
+        """Texto del problema si la máquina no se puede alcanzar desde este PC; "" si todo va bien.
+
+        Si la IP que dice tener la VM no es la IP desde la que llega la petición, entre ella y este PC hay un
+        NAT (VirtualBox en NAT, portátil por wifi...) o un router: el aviso sale, pero la recogida no entra.
+        """
+        origen = ip_valida(ip_origen)
+        if not ip or not origen or ip == origen or ip in self.redirecciones:
+            return ""
+        return (f"Esta máquina dice tener la IP {ip}, pero llega al profesor desde la {origen}: está detrás de "
+                "un NAT o en otra red, y el profesor no puede entrar en ella.")
 
     def _guarda_claves_host(self, m, texto):
         """Guarda las claves públicas SSH de la VM (las envía el alta) en known_hosts."""
@@ -648,6 +672,13 @@ class Motor:
             ip = ip_valida(d.get("ip")) or ip_valida(ip_origen)
             boot = d.get("boot_id", "")[:40]
             cambios = []
+            problema = self.problema_de_red(ip, ip_origen)
+            if problema and problema != m.get("aviso_red"):
+                cambios.append(("aviso", problema))
+            if problema:
+                m["aviso_red"] = problema
+            elif m.pop("aviso_red", None):
+                cambios.append(("en-linea", "Vuelve a estar en la misma red que el profesor"))
             if ip and ip != m.get("ip"):
                 cambios.append(("ip", f"Cambio de IP: {m.get('ip')} -> {ip}"))
                 m.setdefault("ips_anteriores", []).append([ahora(), m.get("ip")])
@@ -662,6 +693,8 @@ class Motor:
             m["ultimo_aviso"], m["ultimo_aviso_epoch"] = ahora(), time.time()
             m["uptime"] = d.get("uptime", "")[:40]
             ex.guardar()
+        if m.get("finalizada"):  # ya no se vigila: sin eventos
+            return "ok"
         for tipo, texto in cambios:
             ex.evento(tipo, texto, m)
         return "ok"
@@ -730,6 +763,38 @@ class Motor:
             ex.reubicar(m)
             ex.guardar()
         ex.evento("panel", f"Máquina editada: {campos}", m)
+
+    def maquinas_de(self, mid="", puesto=""):
+        """VM de un puesto, o la máquina indicada."""
+        ex = self._examen()
+        if mid:
+            m = ex.maquinas.get(mid)
+            if not m:
+                raise ErrorSauron("No existe esa máquina")
+            return [m]
+        puesto = normaliza_puesto(puesto)
+        lista = [m for m in ex.maquinas.values() if m.get("puesto") == puesto and m.get("tipo") == "vm"]
+        if not lista:
+            raise ErrorSauron(f"El puesto {puesto or '?'} no tiene máquinas virtuales")
+        return lista
+
+    def finaliza(self, m, motivo):
+        """La máquina deja de vigilarse: sin recogidas periódicas ni fallos (sale «Finalizada»)."""
+        ex = self._examen()
+        with CERROJO:
+            m.pop("finalizando", None)
+            m.pop("finalizar_fallida", None)
+            m["finalizada"] = ahora()
+            ex.guardar()
+        ex.evento("finalizada", f"Máquina finalizada ({motivo}): ya no se recoge", m)
+
+    def reanuda_maquina(self, m):
+        ex = self._examen()
+        with CERROJO:
+            m.pop("finalizada", None)
+            m.pop("finalizando", None)
+            ex.guardar()
+        ex.evento("panel", "Máquina reanudada: vuelve a recogerse", m)
 
     def borra_maquina(self, mid):
         ex = self._examen()

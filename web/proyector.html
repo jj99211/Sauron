@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sauron · proyector</title><link rel="icon" href="favicon.svg">
+<style>
+:root{--azul:#1f4e9c;--azul-osc:#17386f;--fondo:#f4f6fa;--borde:#d5dbe5;--texto:#1d2733;--suave:#5b6776;--ok:#1b7a43;--aviso:#8a5a00}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font-family:system-ui,sans-serif;background:var(--fondo);color:var(--texto);display:flex;flex-direction:column;font-size:clamp(16px,1.6vw,40px)}
+header{background:var(--azul-osc);color:#fff;display:flex;align-items:center;gap:1em;padding:.4em 1em}
+header h1{margin:0;font-size:1.5em;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#hora{font-size:2em;font-weight:700;font-variant-numeric:tabular-nums}
+#completa{font:inherit;font-size:.6em;background:transparent;color:#fff;border:1px solid #fff8;border-radius:.3em;padding:.3em .7em;cursor:pointer}
+main{flex:1;display:flex;flex-direction:column;gap:.8em;padding:.8em 1.2em}
+section{background:#fff;border:2px solid var(--borde);border-radius:.5em;padding:.5em 1em}
+h2{margin:.1em 0 .3em;color:var(--azul-osc);font-size:1.4em}
+.orden{font-family:ui-monospace,"DejaVu Sans Mono",Consolas,monospace;font-size:2.1em;font-weight:700;background:#eef2f8;border-radius:.25em;padding:.25em .4em;overflow-wrap:anywhere;color:#000}
+.grande{font-size:2.3em;font-weight:700}
+.dato{display:grid;grid-template-columns:auto 1fr;gap:.15em 1em;align-items:baseline}
+.dato dt{color:var(--suave);font-size:1.2em}
+.dato dd{margin:0;font-family:ui-monospace,"DejaVu Sans Mono",Consolas,monospace;font-size:2.2em;font-weight:700;overflow-wrap:anywhere}
+.suave{color:var(--suave)}
+.aviso{background:#fff6e0;border:2px solid var(--aviso);border-left-width:.5em;font-size:1.15em}
+.cerrado{color:var(--suave);font-size:1.8em;font-weight:700}
+.oculto{display:none}
+</style></head>
+<body>
+<header><h1 id="titulo">Sauron</h1><span id="hora"></span><button id="completa" type="button">Pantalla completa</button></header>
+<main>
+  <section id="s-registro"><h2>Alta de las máquinas virtuales</h2>
+    <div id="registro-abierto">
+      <p>En cada máquina virtual Linux, en una terminal:</p>
+      <div class="orden" id="orden"></div>
+      <p class="suave">Con <code>curl</code>: <span id="orden-curl"></span> · Al terminar, cierra la terminal y abre otra.</p>
+    </div>
+    <div id="registro-cerrado" class="cerrado oculto">El registro de máquinas está cerrado.</div>
+  </section>
+  <section class="aviso" id="s-aviso"><b>Red:</b> @@AVISO_RED@@</section>
+  <section id="s-buzon"><h2>Entrega de ficheros</h2>
+    <dl class="dato" id="buzon-abierto">
+      <dt>Carpeta</dt><dd id="b-ruta"></dd>
+      <dt>Usuario</dt><dd id="b-usuario"></dd>
+      <dt>Contraseña</dt><dd id="b-clave"></dd>
+    </dl>
+    <p class="suave" id="b-linux"></p>
+    <div id="buzon-cerrado" class="cerrado oculto">El buzón de entregas está cerrado.</div>
+  </section>
+  <section id="s-sin" class="oculto"><p class="grande">Ahora mismo no hay ningún examen abierto.</p></section>
+</main>
+<script src="proyector.js" defer></script>
+</body></html>

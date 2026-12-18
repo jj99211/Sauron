@@ -106,13 +106,16 @@ function pinta() {
   const url = `http://${ipAnuncio}:${E.puerto_registro}`;
   $("#url-registro").textContent = url;
   $("#orden-alta").textContent = `wget -qO- ${url}/alta | sudo bash`;
+  $("#aviso-red").textContent = E.aviso_red;
 
   // Cifras
-  const vms = ex.maquinas.filter((m) => m.tipo === "vm");
+  const todas = ex.maquinas.filter((m) => m.tipo === "vm");
+  const vms = todas.filter((m) => !m.finalizada);
   const cifra = (n, t) => `<div class="cifra"><b>${n}</b>${t}</div>`;
-  $("#cifras").innerHTML = cifra(Object.keys(ex.puestos).length, "puestos con alumno") + cifra(vms.length, "VM dadas de alta") +
+  $("#cifras").innerHTML = cifra(Object.keys(ex.puestos).length, "puestos con alumno") + cifra(todas.length, "VM dadas de alta") +
     cifra(vms.filter((m) => m.en_linea).length, "VM en línea") + cifra(vms.filter((m) => m.estado_ssh === "ok").length, "VM con recogida OK") +
-    cifra(vms.filter((m) => m.estado_ssh && m.estado_ssh !== "ok").length, "VM con fallos") + cifra(ex.entregas.length, "ficheros entregados");
+    cifra(vms.filter((m) => m.estado_ssh && m.estado_ssh !== "ok").length, "VM con fallos") +
+    cifra(todas.length - vms.length, "VM finalizadas") + cifra(ex.entregas.length, "ficheros entregados");
 
   pintaMaquinas(ex);
   $("#t-eventos tbody").innerHTML = ex.eventos.map((e) => `<tr><td class="mono">${esc(e.hora.slice(11))}</td><td>${esc(e.puesto)}</td>` +
@@ -131,21 +134,31 @@ function pintaMaquinas(ex) {
   for (const p of claves) {
     const al = ex.puestos[p];
     const nombre = p === "" ? "Sin asignar" : `Puesto ${esc(p)} · ` + (al ? `<a href="#" data-alumno="${esc(p)}">${esc(al.carpeta)}</a>` : `<a href="#" data-alumno="${esc(p)}">(sin alumno)</a>`);
-    h += `<tr class="puesto"><th colspan="7">${nombre}</th></tr>`;
+    const vmsP = grupos[p].filter((m) => m.tipo === "vm");
+    const fin = vmsP.length && vmsP.every((m) => m.finalizada);
+    const botonP = p === "" || !vmsP.length ? "" : fin
+      ? `<span class="etiq">finalizado</span> <button class="mini sec" data-reanudar-puesto="${esc(p)}">Reanudar</button>`
+      : `<button class="mini sec" data-finalizar-puesto="${esc(p)}" title="Última recogida de sus VM y dejar de vigilarlas: para el alumno que ha terminado">Finalizar puesto</button>`;
+    h += `<tr class="puesto"><th colspan="6">${nombre}</th><th class="acc">${botonP}</th></tr>`;
     const orden = {anfitrion: 0, srv: 1, cli: 2, vm: 3};
     for (const m of grupos[p].sort((a, b) => (orden[a.papel] ?? 9) - (orden[b.papel] ?? 9))) {
       const vm = m.tipo === "vm";
-      const linea = !vm ? `<span class="suave">—</span>` : `<span class="etiq ${m.en_linea ? "ok" : "mal"}">${m.en_linea ? "sí" : "no"}</span> <span class="suave">${hace(m.segundos_aviso)}</span>`;
-      const [cl, txt] = ESTADOS_SSH[m.estado_ssh] || ["", m.recogiendo ? "…" : "pendiente"];
+      const linea = !vm || m.finalizada ? `<span class="suave">—</span>` : `<span class="etiq ${m.en_linea ? "ok" : "mal"}">${m.en_linea ? "sí" : "no"}</span> <span class="suave">${hace(m.segundos_aviso)}</span>` +
+        (m.aviso_red ? `<br><span class="etiq mal" title="${esc(m.aviso_red)}">NAT u otra red</span>` : "");
+      let [cl, txt] = ESTADOS_SSH[m.estado_ssh] || ["", m.recogiendo ? "…" : "pendiente"];
+      if (m.finalizada) [cl, txt] = ["", "finalizada " + m.finalizada.slice(11, 16)];
+      else if (m.finalizando) [cl, txt] = ["med", "finalizando…"];
       const rec = !vm ? `<span class="suave">—</span>` : `<span class="etiq ${cl}" title="${esc(m.ultimo_error)}">${esc(txt)}</span>` +
         (m.recogiendo ? ` <span class="suave">recogiendo…</span>` : "") +
         `<br><span class="suave">${m.ultima_recogida ? "última " + esc(m.ultima_recogida.slice(11)) : ""}${m.ultimo_cambio ? " · cambio " + esc(m.ultimo_cambio.slice(11)) : ""}</span>` +
-        (m.ultimo_error ? `<br><span class="suave" style="color:var(--rojo)">${esc(m.ultimo_error)}</span>` : "");
+        (m.ultimo_error && !m.finalizada ? `<br><span class="suave" style="color:var(--rojo)">${esc(m.ultimo_error)}</span>` : "") +
+        (m.finalizar_fallida ? `<br><span class="suave" style="color:var(--rojo)">No se ha podido finalizar: falló la recogida final</span>` : "");
       const avisoNombre = m.alumno_declarado && al && m.alumno_declarado !== al.carpeta ? ` <span class="etiq med" title="La máquina dice otro alumno">dice ${esc(m.alumno_declarado)}</span>` : "";
       h += `<tr><td><b>${esc(m.papel)}</b> ${esc(m.hostname)}${avisoNombre}<br><span class="suave">${esc(m.sistema)}</span></td>` +
         `<td class="mono">${esc(m.ip)}<br>${esc(m.mac)}</td><td>${linea}</td><td>${rec}</td>` +
         `<td class="num">${vm ? (m.reinicios ? `<span class="etiq med">${m.reinicios}</span>` : 0) : ""}</td><td class="num">${m.entregas || ""}</td>` +
-        `<td class="acc">${vm ? `<button class="mini" data-recoger="${m.id}">Recoger</button> <button class="mini sec" data-detalle="${m.id}">Detalle</button> ` : ""}` +
+        `<td class="acc">${vm ? `<button class="mini" data-recoger="${m.id}">Recoger</button> <button class="mini sec" data-detalle="${m.id}">Detalle</button> ` +
+          (m.finalizada ? `<button class="mini sec" data-reanudar="${m.id}">Reanudar</button> ` : m.finalizando ? "" : `<button class="mini sec" data-finalizar="${m.id}">Finalizar</button> `) : ""}` +
         `<button class="mini sec" data-editar="${m.id}">Editar</button>` +
         (m.estado_ssh === "clave-cambiada" ? ` <button class="mini peligro" data-clave="${m.id}">Aceptar clave nueva</button>` : "") + `</td></tr>`;
     }
@@ -252,6 +265,16 @@ async function detalle(id) {
   } catch (e) { mensaje(e.message, "error"); }
 }
 
+async function finalizar(datos, quien) {
+  const ok = await dialogo(`Finalizar ${quien}`, `<p>Para el alumno que ya ha terminado: se hace una <b>última recogida</b> y, si sale bien, ` +
+    `queda <b>finalizada</b>: no se recoge más, no cuenta como fallo y la recogida final del examen se la salta. Se puede deshacer con «Reanudar».</p>` +
+    `<p><label class="casilla"><input type="checkbox" id="d-forzar"> Finalizar sin recogida (la máquina ya está apagada y su última recogida fue buena)</label></p>`);
+  if (!ok) return;
+  const forzar = $("#d-forzar").checked;
+  const r = await accion("api/maquina/finalizar", {...datos, forzar});
+  if (r) mensaje(forzar ? "Finalizada" : `Recogida final lanzada en ${r.maquinas} máquina(s): quedarán finalizadas si sale bien`);
+}
+
 // ---------------------------------------------------------------- perfiles
 
 async function cargaPerfil(nombre) {
@@ -265,7 +288,8 @@ const PERFIL_NUEVO = "[perfil]\ndescripcion = \n\n[ficheros]\n/etc/hosts\n\n[ord
 // ---------------------------------------------------------------- eventos
 
 document.addEventListener("click", async (ev) => {
-  const t = ev.target.closest("[data-opcion],[data-recoger],[data-detalle],[data-editar],[data-clave],[data-alumno],[data-activar],[data-borrar-examen],[data-carpeta]");
+  const t = ev.target.closest("[data-opcion],[data-recoger],[data-detalle],[data-editar],[data-clave],[data-alumno],[data-activar],[data-borrar-examen],[data-carpeta]," +
+    "[data-finalizar],[data-finalizar-puesto],[data-reanudar],[data-reanudar-puesto]");
   if (!t) return;
   ev.preventDefault();
   const ex = E && E.examen;
@@ -281,6 +305,10 @@ document.addEventListener("click", async (ev) => {
   else if (t.dataset.clave) accion("api/maquina/aceptar_clave", {id: t.dataset.clave});
   else if (t.dataset.alumno) editaAlumno(t.dataset.alumno);
   else if (t.dataset.borrarExamen) borraExamen(t.dataset.borrarExamen);
+  else if (t.dataset.finalizar) { const m = ex.maquinas.find((x) => x.id === t.dataset.finalizar); finalizar({id: m.id}, `la máquina ${m.hostname}`); }
+  else if (t.dataset.finalizarPuesto) finalizar({puesto: t.dataset.finalizarPuesto}, `el puesto ${t.dataset.finalizarPuesto}`);
+  else if (t.dataset.reanudar) accion("api/maquina/reanudar", {id: t.dataset.reanudar});
+  else if (t.dataset.reanudarPuesto) accion("api/maquina/reanudar", {puesto: t.dataset.reanudarPuesto});
   else if (t.dataset.activar) { await accion("api/examen/activar", {id: t.dataset.activar}); location.hash = "#examen"; }
   else if ("carpeta" in t.dataset) accion("api/abrir_carpeta", {sub: t.dataset.carpeta});
 });

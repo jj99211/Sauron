@@ -49,6 +49,29 @@ envia() {  # $1 url, resto: campos clave=valor (urlencode). Escribe la respuesta
 echo
 verde "=== Sauron: alta de esta maquina en el examen ==="
 echo
+echo "Recuerda: la maquina debe estar en la misma red que el profesor, con la tarjeta"
+echo "en 'Adaptador puente' sobre la red por cable (nunca la wifi ni NAT)."
+echo
+
+# Datos de red: la interfaz por la que se llega al profesor
+HOST_SERVIDOR=$(echo "$SERVIDOR" | sed -E 's#^https?://##; s#[:/].*$##')
+RUTA=$(ip -o route get "$HOST_SERVIDOR" 2>/dev/null | head -1)
+IFAZ=$(echo "$RUTA" | sed -n 's/.* dev \([^ ]*\).*/\1/p')
+IP=$(echo "$RUTA" | sed -n 's/.* src \([^ ]*\).*/\1/p')
+# Si para llegar al profesor hay que pasar por un router (NAT de VirtualBox, wifi, otra red), el profesor
+# no podra entrar en esta maquina (si el profesor esta en otra subred del centro, se puede seguir).
+if echo "$RUTA" | grep -q ' via '; then
+    echo
+    rojo "ESTA MAQUINA NO ESTA EN LA MISMA RED QUE EL PROFESOR (IP $IP)."
+    rojo "Esta en NAT o en otra red, y el profesor no podria entrar en ella."
+    echo "  Pon la tarjeta de red de la maquina virtual en 'Adaptador puente' sobre la tarjeta"
+    echo "  de red fisica POR CABLE del ordenador (en un portatil, nunca la wifi: usa un"
+    echo "  adaptador USB-Ethernet). Despues comprueba la IP con:  ip -br a"
+    echo "  y repite la orden de alta."
+    echo
+    SEGUIR=$(pide "Seguir de todas formas (solo si el profesor lo dice) s/N" "n")
+    case "$SEGUIR" in s|S|si|SI) ;; *) exit 1 ;; esac
+fi
 
 MAQ_CONF=/etc/sauron/maquina.conf
 ID=""
@@ -73,11 +96,6 @@ while [ "$PAPEL" != srv ] && [ "$PAPEL" != cli ]; do
     PAPEL=$(pide "Es el servidor (srv) o el cliente (cli)" "$PAPEL_DEF")
 done
 
-# Datos de red: la interfaz por la que se llega al profesor
-HOST_SERVIDOR=$(echo "$SERVIDOR" | sed -E 's#^https?://##; s#[:/].*$##')
-RUTA=$(ip -o route get "$HOST_SERVIDOR" 2>/dev/null | head -1)
-IFAZ=$(echo "$RUTA" | sed -n 's/.* dev \([^ ]*\).*/\1/p')
-IP=$(echo "$RUTA" | sed -n 's/.* src \([^ ]*\).*/\1/p')
 MAC=""
 [ -n "$IFAZ" ] && MAC=$(cat "/sys/class/net/$IFAZ/address" 2>/dev/null)
 SISTEMA=$(. /etc/os-release 2>/dev/null; echo "${PRETTY_NAME:-Linux}")

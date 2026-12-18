@@ -5,7 +5,9 @@ Arranca Sauron con datos temporales en puertos de prueba y comprueba:
   - el panel solo escucha en 127.0.0.1 (desde las IP de la red de este PC no responde);
   - sin la cookie de sesión no se ve nada; Host u Origin extraños se rechazan (DNS rebinding);
   - el registro solo escucha con un examen abierto, no sirve la API del panel y no da datos de otros;
-  - alta, aviso con token, token falso, registro cerrado;
+  - alta, aviso con token, token falso, registro cerrado; alta rechazada en NAT o con IP repetida;
+  - la vista proyector solo se ve con sesión y no trae datos del alumnado;
+  - finalizar y reanudar un puesto (la recogida de todas se salta las finalizadas);
   - el buzón normaliza los nombres, no pisa y atribuye por IP;
   - versiones: Acerca de y la consulta de versiones solo con sesión; no se actualiza con un examen en marcha.
 GitHub no se consulta: SAURON_REPOSITORIO apunta a un puerto cerrado de este PC.
@@ -98,6 +100,10 @@ def main():
                               json.dumps({"nombre": "Prueba", "perfil": "basico"}), C)
         ok(st == 200, f"crear examen ({txt[:80]})")
         time.sleep(0.5)
+        estado = json.loads(peticion(PANEL, "GET", "/api/estado", cabeceras=C)[1])
+        ok(estado["examen"]["recogida_activa"] is True, "la recogida periódica se activa al crear el examen")
+        # Para que el alta de prueba no lance una recogida SSH a este PC
+        peticion(PANEL, "POST", "/api/examen/opcion", json.dumps({"recogida_activa": False}), C)
 
         print("Versiones")
         st, txt, _ = peticion(PANEL, "GET", "/api/acerca", cabeceras=C)
@@ -124,13 +130,20 @@ def main():
            "el registro no acepta acciones del panel")
         ok(peticion(REGISTRO, "POST", "/api/actualizar", "{}", host=ip_red)[0] in (400, 404),
            "el registro no deja actualizar")
+        ok("Adaptador puente" in txt and "wifi" in txt, "la página de alta avisa de la red (puente, nada de wifi)")
         alta = {"puesto": "7", "apellido": "Pérez", "nombre": "Ñuño", "papel": "srv", "hostname": "srv-perez",
-                "mac": "08:00:27:aa:bb:cc", "ip": "10.9.9.7", "sistema": "Debian", "boot_id": "b1"}
+                "mac": "08:00:27:aa:bb:cc", "ip": "10.0.2.15", "sistema": "Debian", "boot_id": "b1"}
         F = {"Content-Type": "application/x-www-form-urlencoded"}
+        st, txt, _ = peticion(REGISTRO, "POST", "/api/alta", urlencode(alta), F, host=ip_red)
+        ok(st == 400 and "NAT" in txt and "puente" in txt, "alta en NAT (IP distinta de la de origen): rechazada")
+        alta["ip"] = ip_red
         st, txt, _ = peticion(REGISTRO, "POST", "/api/alta", urlencode(alta), F, host=ip_red)
         resp = dict(l.split("=", 1) for l in txt.split() if "=" in l)
         ok(st == 200 and resp.get("id") and resp.get("token"), "alta aceptada con id y token")
-        ok("10.9.9.7" not in txt and "PEREZ" not in txt, "la respuesta del alta no trae datos de nadie")
+        ok(ip_red not in txt and "PEREZ" not in txt, "la respuesta del alta no trae datos de nadie")
+        otra = {**alta, "mac": "08:00:27:dd:ee:ff", "hostname": "clon", "puesto": "8"}
+        st, txt, _ = peticion(REGISTRO, "POST", "/api/alta", urlencode(otra), F, host=ip_red)
+        ok(st == 400 and "misma IP" in txt, "alta de otra máquina con la IP de una encendida: rechazada")
         av = {"id": resp.get("id"), "token": resp.get("token"), "ip": "10.9.9.8", "boot_id": "b2"}
         ok(peticion(REGISTRO, "POST", "/api/aviso", urlencode(av), F, host=ip_red)[1].strip() == "ok", "aviso con token")
         ok(peticion(REGISTRO, "POST", "/api/aviso", urlencode({**av, "token": "x"}), F, host=ip_red)[1].strip()
@@ -140,6 +153,31 @@ def main():
         ok(m["ip"] == "10.9.9.8" and m["reinicios"] == 1, "el aviso actualiza la IP y cuenta el reinicio")
         ok(estado["examen"]["puestos"]["07"]["carpeta"] == "PEREZ_NUNO", "carpeta del alumno PEREZ_NUNO")
         ok("token" not in json.dumps(estado), "el estado del panel no expone los tokens")
+        ok(bool(m.get("aviso_red")), "aviso desde una IP distinta de la declarada: marcada como NAT u otra red")
+
+        print("Vista proyector")
+        for ruta in ("/proyector", "/api/proyector"):
+            ok(peticion(PANEL, "GET", ruta, cabeceras=H)[0] == 401, f"sin cookie, {ruta}: 401")
+            ok(peticion(REGISTRO, "GET", ruta, host=ip_red)[0] == 404, f"el registro no sirve {ruta}")
+        st, txt, _ = peticion(PANEL, "GET", "/proyector", cabeceras=C)
+        ok(st == 200 and "proyector.js" in txt and "@@" not in txt, "con sesión, la vista proyector se abre")
+        st, txt, _ = peticion(PANEL, "GET", "/api/proyector", cabeceras=C)
+        pr = json.loads(txt)
+        ok(st == 200 and pr["examen"]["registro_abierto"] and not pr["examen"]["buzon"]["abierto"],
+           "proyector: registro abierto, buzón cerrado")
+        ok(not any(x in txt for x in ("PEREZ", "srv-perez", "maquinas", "puestos", "eventos", "clave")),
+           "proyector: sin alumnos, máquinas, eventos ni contraseña con el buzón cerrado")
+
+        print("Finalizar")
+        st, txt, _ = peticion(PANEL, "POST", "/api/maquina/finalizar", json.dumps({"puesto": "7", "forzar": True}), C)
+        ok(st == 200 and json.loads(txt)["maquinas"] == 1, "finalizar el puesto 7 (sin recogida)")
+        m = json.loads(peticion(PANEL, "GET", "/api/estado", cabeceras=C)[1])["examen"]["maquinas"][0]
+        ok(bool(m["finalizada"]), "la máquina sale finalizada")
+        st, txt, _ = peticion(PANEL, "POST", "/api/recoger", "{}", C)
+        ok(json.loads(txt).get("lanzadas") == 0, "«Recoger ahora» se salta las finalizadas")
+        peticion(PANEL, "POST", "/api/maquina/reanudar", json.dumps({"puesto": "7"}), C)
+        m = json.loads(peticion(PANEL, "GET", "/api/estado", cabeceras=C)[1])["examen"]["maquinas"][0]
+        ok(not m["finalizada"], "«Reanudar» la vuelve a vigilar")
         peticion(PANEL, "POST", "/api/examen/opcion", json.dumps({"registro_abierto": False}), C)
         st, txt, _ = peticion(REGISTRO, "POST", "/api/alta", urlencode(alta), F, host=ip_red)
         ok(st == 400 and "cerrado" in txt, "con el registro cerrado no se aceptan altas")
