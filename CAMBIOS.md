@@ -15,7 +15,8 @@
     serie (red, servicios, roles, usuarios, procesos, recursos compartidos, eventos, Active Directory, GPO, DNS,
     DHCP, IIS). Secciones `[... windows]` en los perfiles.
   - Baja: `sauron-baja.ps1`.
-  - Probado con Windows Server 2016 (en español), con y sin internet.
+  - Probado con Windows Server 2016 y Windows 10 (en español), con y sin internet, con administradores y
+    usuarios normales.
 
 ## 1.20 (18/12/2026)
 

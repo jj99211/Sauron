@@ -511,7 +511,7 @@ class App:
                         "id", "tipo", "puesto", "papel", "hostname", "ip", "mac", "sistema", "alta",
                         "ultimo_aviso", "reinicios", "estado_ssh", "ultima_recogida", "ultimo_cambio",
                         "ultimo_error", "recogidas", "alumno_declarado", "carpeta", "ultima_recogida_intento",
-                        "finalizada", "finalizando", "finalizar_fallida", "aviso_red")}
+                        "finalizada", "finalizando", "finalizar_fallida", "aviso_red", "so", "usuario_ssh")}
                     v["en_linea"] = ex.en_linea(m) if m.get("tipo") == "vm" else None
                     v["segundos_aviso"] = int(ahora_s - m["ultimo_aviso_epoch"]) if m.get("ultimo_aviso_epoch") else None
                     v["recogiendo"] = m["id"] in self.recolector.en_curso

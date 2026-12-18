@@ -118,7 +118,7 @@ if (-not $sshd) {
     if (-not $sshd) { Rojo 'No se ha podido instalar el servidor OpenSSH. Avisa al profesor.'; return }
 }
 Set-Service sshd -StartupType Automatic
-Start-Service sshd
+Start-Service sshd -WarningAction SilentlyContinue
 if (-not (Get-NetFirewallRule -Name 'Sauron-SSH' -ErrorAction SilentlyContinue)) {
     New-NetFirewallRule -Name 'Sauron-SSH' -DisplayName 'Sauron: SSH del profesor' -Direction Inbound `
         -Protocol TCP -LocalPort 22 -Action Allow -Profile Any | Out-Null
@@ -225,9 +225,10 @@ Register-ScheduledTask -TaskName 'Sauron-aviso' -Action $accion -Trigger @($cada
 # 5. Grabacion de las sesiones de PowerShell (transcripcion por directiva)
 $trans = Join-Path $DIR 'transcripciones'
 New-Item -ItemType Directory -Force $trans | Out-Null
-# Los usuarios crean carpetas y ficheros, pero no ven ni tocan los de otros
+# Los usuarios crean carpetas y ficheros, pero no ven ni tocan los de otros. Con (CI): la carpeta de cada dia
+# la crea la primera sesion, quiza de un administrador, y los demas usuarios tienen que poder escribir en ella.
 & icacls.exe $trans /inheritance:r /grant "*${SID_SYSTEM}:(OI)(CI)F" /grant "*${SID_ADMINS}:(OI)(CI)F" `
-    /grant '*S-1-5-32-545:(AD,WD,X)' /grant '*S-1-3-0:(OI)(CI)(IO)M' | Out-Null
+    /grant '*S-1-5-32-545:(CI)(AD,WD,X,RA)' /grant '*S-1-3-0:(OI)(CI)(IO)M' | Out-Null
 $pol = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\PowerShell\Transcription'
 New-Item -Path $pol -Force | Out-Null
 Set-ItemProperty -Path $pol -Name EnableTranscripting -Value 1 -Type DWord
